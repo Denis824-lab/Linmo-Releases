@@ -1,0 +1,33 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+*.egg-info/
+.eggs/
+
+# Virtualenv (нужен локально для запуска, не в репозитории)
+venv/
+.venv/
+
+# Build / obfuscation artifacts
+dist/
+build/
+obfuscated/
+*.spec
+
+# Local secrets (шаблон secrets_example.py — коммитим, реальный secrets.py — нет)
+lingo/config/secrets.py
+
+# Debug / временные артефакты
+tmp_output.png
+test_images/output/
+
+# IDE / OS
+.vscode/
+.idea/
+*.swp
+Thumbs.db
+.DS_Store
+
+# Logs
+*.log
