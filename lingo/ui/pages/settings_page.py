@@ -364,31 +364,33 @@ class SettingsPage(QWidget):
             f"""
             QWidget#settings_page {{ background: {p["base"]}; }}
             QLabel#settings_title {{
-                font-size: 22px; font-weight: 600; color: {p["text"]};
+                font-size: 24px; font-weight: 700; color: {p["text"]};
             }}
             QTabWidget::pane {{
-                border: 1px solid {p["tab_border"]}; background: {p["tab_bg"]};
-                border-radius: 6px;
+                border: 1px solid {p["tab_border"]}; background: {p["surface_elevated"]};
+                border-radius: 16px;
             }}
             QTabBar::tab {{
                 background: transparent; color: {p["tab_text"]};
-                padding: 8px 14px; border: none;
+                padding: 10px 16px; border: none;
             }}
             QTabBar::tab:hover {{ color: {p["tab_active_text"]}; }}
             QTabBar::tab:selected {{
-                color: {p["tab_active_text"]}; background: {p["tab_bg"]};
-                border-bottom: 2px solid #2f6dd5;
+                color: {p["tab_active_text"]}; background: {p["accent_soft"]};
+                border-bottom: 2px solid {p["accent"]};
+                border-top-left-radius: 12px;
+                border-top-right-radius: 12px;
             }}
             QLabel {{ color: {p["text"]}; }}
             QPushButton {{
                 background: {p["btn_bg"]}; color: {p["text"]};
-                padding: 6px 14px; border: none; border-radius: 6px;
+                padding: 8px 14px; border: 1px solid {p["border_default"]}; border-radius: 12px;
             }}
             QPushButton:hover {{ background: {p["btn_hover"]}; }}
-            QPushButton:checked {{ background: #2f6dd5; }}
+            QPushButton:checked {{ background: {p["accent"]}; color: white; border-color: {p["accent"]}; }}
             QSpinBox, QKeySequenceEdit {{
                 background: {p["input_bg"]}; color: {p["text"]};
-                border: 1px solid {p["input_border"]}; border-radius: 4px; padding: 4px;
+                border: 1px solid {p["input_border"]}; border-radius: 10px; padding: 6px 8px;
             }}
             """
         )

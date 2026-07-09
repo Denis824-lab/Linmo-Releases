@@ -1,0 +1,323 @@
+[
+  {
+    "lines": [
+      {
+        "text": "3 May. Bistritz—Left Munich at 8:35 P. M., on Ist May, arriving at Vienna",
+        "x": 73,
+        "y": 77,
+        "w": 550,
+        "h": 19,
+        "baseline_y": 92.58,
+        "words": []
+      },
+      {
+        "text": "early next morning; ‘should have arrived at 6:46, but train was an hour",
+        "x": 73,
+        "y": 99,
+        "w": 548,
+        "h": 18,
+        "baseline_y": 113.76,
+        "words": []
+      },
+      {
+        "text": "late. Buda-Pesth seems a wonderful place— from the glimpse which got",
+        "x": 73,
+        "y": 120,
+        "w": 553,
+        "h": 18,
+        "baseline_y": 134.76,
+        "words": []
+      },
+      {
+        "text": "of it from the train and the little could walk through the streets. feared",
+        "x": 73,
+        "y": 141,
+        "w": 542,
+        "h": 18,
+        "baseline_y": 155.76,
+        "words": []
+      },
+      {
+        "text": "to go very far from the station, as we had arrived late and would start",
+        "x": 73,
+        "y": 162,
+        "w": 533,
+        "h": 19,
+        "baseline_y": 177.57999999999998,
+        "words": []
+      },
+      {
+        "text": "as near the correct time as possible. The impression had was that we",
+        "x": 73,
+        "y": 184,
+        "w": 524,
+        "h": 17,
+        "baseline_y": 197.94,
+        "words": []
+      },
+      {
+        "text": "were leaving the West and entering the East; the most western of",
+        "x": 73,
+        "y": 204,
+        "w": 501,
+        "h": 18,
+        "baseline_y": 218.76,
+        "words": []
+      },
+      {
+        "text": "splendid bridges over the Danube, which is here of noble width and",
+        "x": 73,
+        "y": 225,
+        "w": 518,
+        "h": 18,
+        "baseline_y": 239.76,
+        "words": []
+      },
+      {
+        "text": "depth, took us among the traditions of Turkish rule.",
+        "x": 73,
+        "y": 246,
+        "w": 396,
+        "h": 18,
+        "baseline_y": 260.76,
+        "words": []
+      }
+    ],
+    "source_text": "3 May. Bistritz—Left Munich at 8:35 P. M., on Ist May, arriving at Vienna early next morning; ‘should have arrived at 6:46, but train was an hour late. Buda-Pesth seems a wonderful place— from the glimpse which got of it from the train and the little could walk through the streets. feared to go very far from the station, as we had arrived late and would start as near the correct time as possible. The impression had was that we were leaving the West and entering the East; the most western of splendid bridges over the Danube, which is here of noble width and depth, took us among the traditions of Turkish rule.",
+    "translated_text": "3 May. Bistritz—Left Munich at 8:35 P. M., on Ist May, arriving at Vienna early next morning; ‘should have arrived at 6:46, but train was an hour late. Buda-Pesth seems a wonderful place— from the glimpse which got of it from the train and the little could walk through the streets. feared to go very far from the station, as we had arrived late and would start as near the correct time as possible. The impression had was that we were leaving the West and entering the East; the most western of splendid bridges over the Danube, which is here of noble width and depth, took us among the traditions of Turkish rule.",
+    "x": 73,
+    "y": 77,
+    "w": 553,
+    "h": 187,
+    "role": "paragraph",
+    "source_lang": "en",
+    "needs_translation": true,
+    "preserve_original": false,
+    "confidence": 45.0,
+    "quality_score": 0.45,
+    "block_type": "paragraph"
+  },
+  {
+    "lines": [
+      {
+        "text": "We left in pretty good time, and came after nightfall to Kiausenburgh.",
+        "x": 73,
+        "y": 277,
+        "w": 536,
+        "h": 19,
+        "baseline_y": 292.58,
+        "words": []
+      },
+      {
+        "text": "Here stopped for the night at the Hotel Royale. had for dinner, or rather",
+        "x": 73,
+        "y": 299,
+        "w": 551,
+        "h": 19,
+        "baseline_y": 314.58,
+        "words": []
+      },
+      {
+        "text": "supper, a chicken done up some way with red pepper, which was very",
+        "x": 73,
+        "y": 321,
+        "w": 535,
+        "h": 18,
+        "baseline_y": 335.76,
+        "words": []
+      },
+      {
+        "text": "good but thirsty. (Mem. get recipe for Mina.) asked the waiter, and he",
+        "x": 73,
+        "y": 342,
+        "w": 535,
+        "h": 19,
+        "baseline_y": 357.58,
+        "words": []
+      },
+      {
+        "text": "‘said It was called \"paprika hendi,” and that, as it was a national dish,",
+        "x": 73,
+        "y": 364,
+        "w": 547,
+        "h": 17,
+        "baseline_y": 377.94,
+        "words": []
+      },
+      {
+        "text": "should be able to get it anywhere along the Carpathians. found my",
+        "x": 73,
+        "y": 384,
+        "w": 515,
+        "h": 19,
+        "baseline_y": 399.58,
+        "words": []
+      },
+      {
+        "text": "smattering of German very useful here; indeed, don't know how I",
+        "x": 73,
+        "y": 406,
+        "w": 500,
+        "h": 19,
+        "baseline_y": 421.58,
+        "words": []
+      },
+      {
+        "text": "should be able to get on without it.",
+        "x": 73,
+        "y": 428,
+        "w": 271,
+        "h": 17,
+        "baseline_y": 441.94,
+        "words": []
+      }
+    ],
+    "source_text": "We left in pretty good time, and came after nightfall to Kiausenburgh. Here stopped for the night at the Hotel Royale. had for dinner, or rather supper, a chicken done up some way with red pepper, which was very good but thirsty. (Mem. get recipe for Mina.) asked the waiter, and he ‘said It was called \"paprika hendi,” and that, as it was a national dish, should be able to get it anywhere along the Carpathians. found my smattering of German very useful here; indeed, don't know how I should be able to get on without it.",
+    "translated_text": "We left in pretty good time, and came after nightfall to Kiausenburgh. Here stopped for the night at the Hotel Royale. had for dinner, or rather supper, a chicken done up some way with red pepper, which was very good but thirsty. (Mem. get recipe for Mina.) asked the waiter, and he ‘said It was called \"paprika hendi,” and that, as it was a national dish, should be able to get it anywhere along the Carpathians. found my smattering of German very useful here; indeed, don't know how I should be able to get on without it.",
+    "x": 73,
+    "y": 277,
+    "w": 553,
+    "h": 168,
+    "role": "paragraph",
+    "source_lang": "en",
+    "needs_translation": true,
+    "preserve_original": false,
+    "confidence": 45.0,
+    "quality_score": 0.45,
+    "block_type": "paragraph"
+  },
+  {
+    "lines": [
+      {
+        "text": "Having had some time at my disposal when in London, had visited the",
+        "x": 73,
+        "y": 458,
+        "w": 536,
+        "h": 18,
+        "baseline_y": 472.76,
+        "words": []
+      },
+      {
+        "text": "British Museum, and made search among the books and maps in the",
+        "x": 73,
+        "y": 479,
+        "w": 528,
+        "h": 17,
+        "baseline_y": 492.94,
+        "words": []
+      },
+      {
+        "text": "library regarding Transylvania; it had struck me that some",
+        "x": 73,
+        "y": 499,
+        "w": 439,
+        "h": 18,
+        "baseline_y": 513.76,
+        "words": []
+      },
+      {
+        "text": "foreknowledge of the country could hardly fail to have some",
+        "x": 73,
+        "y": 520,
+        "w": 464,
+        "h": 19,
+        "baseline_y": 535.58,
+        "words": []
+      },
+      {
+        "text": "importance in dealing with a nobleman of that country. find that the",
+        "x": 73,
+        "y": 542,
+        "w": 526,
+        "h": 19,
+        "baseline_y": 557.58,
+        "words": []
+      },
+      {
+        "text": "district he named is in the extreme east of the ‘country, just on the",
+        "x": 73,
+        "y": 564,
+        "w": 522,
+        "h": 19,
+        "baseline_y": 579.58,
+        "words": []
+      },
+      {
+        "text": "borders of three states, Transylvania, Moldavia, and Bukovina, in the",
+        "x": 73,
+        "y": 586,
+        "w": 520,
+        "h": 19,
+        "baseline_y": 601.58,
+        "words": []
+      },
+      {
+        "text": "midst of the Carpathian mountains; one of the wildest and least known",
+        "x": 73,
+        "y": 608,
+        "w": 546,
+        "h": 18,
+        "baseline_y": 622.76,
+        "words": []
+      },
+      {
+        "text": "portions of Europe. was not able to light on any map or work giving the",
+        "x": 73,
+        "y": 629,
+        "w": 550,
+        "h": 19,
+        "baseline_y": 644.58,
+        "words": []
+      },
+      {
+        "text": "exact locality of the Castle Dracula, as there are no maps of this country",
+        "x": 73,
+        "y": 651,
+        "w": 550,
+        "h": 19,
+        "baseline_y": 666.58,
+        "words": []
+      },
+      {
+        "text": "as yet to compare with our own Ordnance Survey maps; but found that",
+        "x": 73,
+        "y": 673,
+        "w": 547,
+        "h": 19,
+        "baseline_y": 688.58,
+        "words": []
+      },
+      {
+        "text": "Bistritz, the post town named by Count Dracula, is a fairly well-known",
+        "x": 73,
+        "y": 695,
+        "w": 533,
+        "h": 19,
+        "baseline_y": 710.58,
+        "words": []
+      },
+      {
+        "text": "place.",
+        "x": 73,
+        "y": 717,
+        "w": 44,
+        "h": 17,
+        "baseline_y": 730.94,
+        "words": []
+      }
+    ],
+    "source_text": "Having had some time at my disposal when in London, had visited the British Museum, and made search among the books and maps in the library regarding Transylvania; it had struck me that some foreknowledge of the country could hardly fail to have some importance in dealing with a nobleman of that country. find that the district he named is in the extreme east of the ‘country, just on the borders of three states, Transylvania, Moldavia, and Bukovina, in the midst of the Carpathian mountains; one of the wildest and least known portions of Europe. was not able to light on any map or work giving the exact locality of the Castle Dracula, as there are no maps of this country as yet to compare with our own Ordnance Survey maps; but found that Bistritz, the post town named by Count Dracula, is a fairly well-known place.",
+    "translated_text": "Having had some time at my disposal when in London, had visited the British Museum, and made search among the books and maps in the library regarding Transylvania; it had struck me that some foreknowledge of the country could hardly fail to have some importance in dealing with a nobleman of that country. find that the district he named is in the extreme east of the ‘country, just on the borders of three states, Transylvania, Moldavia, and Bukovina, in the midst of the Carpathian mountains; one of the wildest and least known portions of Europe. was not able to light on any map or work giving the exact locality of the Castle Dracula, as there are no maps of this country as yet to compare with our own Ordnance Survey maps; but found that Bistritz, the post town named by Count Dracula, is a fairly well-known place.",
+    "x": 73,
+    "y": 458,
+    "w": 553,
+    "h": 214,
+    "role": "paragraph",
+    "source_lang": "en",
+    "needs_translation": true,
+    "preserve_original": false,
+    "confidence": 45.0,
+    "quality_score": 0.45,
+    "block_type": "paragraph"
+  }
+]

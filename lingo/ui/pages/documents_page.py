@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
 )
 
 from lingo.core.doc_translator import get_translator_for_file
+from lingo.core.history import add_document_entry
 from lingo.core.logging import get_logger
 from lingo.i18n import t
 from lingo.ui.theme import get_palette
@@ -71,6 +72,8 @@ class DocumentsPage(QWidget):
         self._translator_window = translator_window
         self._file_path: str | None = None
         self._worker: _TranslateDocWorker | None = None
+        self._last_source = "auto"
+        self._last_target = "ru"
         self._setup_ui()
         self._apply_style()
 
@@ -198,13 +201,15 @@ class DocumentsPage(QWidget):
         if not self._file_path:
             return
 
-        provider = self._translator_window._provider if hasattr(self._translator_window, "_provider") else None
+        provider = getattr(self._translator_window, "_translation_provider", None)
         if provider is None:
             from lingo.core.translate_providers import DEFAULT_PROVIDER
             provider = DEFAULT_PROVIDER
 
         src = self._src_combo.currentData()
         tgt = self._tgt_combo.currentData()
+        self._last_source = str(src or "auto")
+        self._last_target = str(tgt or "ru")
 
         base, ext = os.path.splitext(self._file_path)
         output_path = f"{base}_translated{ext}"
@@ -220,6 +225,21 @@ class DocumentsPage(QWidget):
     def _on_done(self, path: str) -> None:
         self._translate_btn.setEnabled(True)
         self._status_label.setText(t("documents.saved_to", path=path))
+        if self._file_path:
+            try:
+                provider = getattr(getattr(self._translator_window, "_translation_provider", None), "name", "")
+                add_document_entry(
+                    self._last_source,
+                    self._last_target,
+                    self._file_path,
+                    path,
+                    provider=provider,
+                    input_text=os.path.basename(self._file_path),
+                    output_text=os.path.basename(path),
+                    meta={"extension": os.path.splitext(self._file_path)[1].lower()},
+                )
+            except Exception:
+                logger.exception("Failed to save document history entry")
         QMessageBox.information(self, t("documents.title"), t("documents.success"))
 
     def _on_error(self, msg: str) -> None:
@@ -232,20 +252,20 @@ class DocumentsPage(QWidget):
         self.setStyleSheet(f"""
             QLabel#page_title {{
                 color: {p["text"]};
-                font-size: 20px;
+                font-size: 22px;
                 font-weight: 700;
             }}
             QLabel#page_subtitle {{
-                color: {p["tab_text"]};
+                color: {p["muted_text"]};
                 font-size: 13px;
             }}
             QFrame#drop_frame {{
-                background: {p["card"]};
-                border: 2px dashed {p["sidebar_border"]};
-                border-radius: 12px;
+                background: {p["surface_elevated"]};
+                border: 1px dashed {p["border_strong"]};
+                border-radius: 18px;
             }}
             QLabel#drop_label {{
-                color: {p["tab_text"]};
+                color: {p["muted_text"]};
                 font-size: 14px;
             }}
             QLabel#file_label {{
@@ -254,48 +274,54 @@ class DocumentsPage(QWidget):
                 font-weight: 600;
             }}
             QLabel#field_label {{
-                color: {p["text"]};
+                color: {p["field_label"]};
                 font-size: 12px;
             }}
             QComboBox#lang_combo {{
-                background: {p["card"]};
+                background: {p["input_bg"]};
                 color: {p["text"]};
-                border: 1px solid {p["sidebar_border"]};
-                border-radius: 6px;
-                padding: 4px 8px;
+                border: 1px solid {p["input_border"]};
+                border-radius: 12px;
+                padding: 6px 10px;
                 font-size: 12px;
             }}
+            QComboBox#lang_combo:hover {{
+                border: 1px solid {p["border_strong"]};
+            }}
             QPushButton#primary_btn {{
-                background: #2ecc71;
-                color: white;
-                border: none;
-                border-radius: 6px;
+                background: {p["surface_alt"]};
+                border: 1px solid {p["border_default"]};
+                color: {p["text"]};
+                border-radius: 12px;
                 font-size: 13px;
                 font-weight: 600;
                 padding: 0 20px;
             }}
             QPushButton#primary_btn:hover {{
-                background: #27ae60;
+                background: {p["btn_hover"]};
             }}
             QPushButton#primary_btn:disabled {{
-                background: #95a5a6;
+                color: {p["muted_text"]};
             }}
             QPushButton#primary_btn_large {{
-                background: #2f6dd5;
+                background: {p["accent"]};
                 color: white;
-                border: none;
-                border-radius: 8px;
+                border: 1px solid {p["accent"]};
+                border-radius: 14px;
                 font-size: 14px;
                 font-weight: 700;
             }}
             QPushButton#primary_btn_large:hover {{
-                background: #3879e0;
+                background: {p["accent_hover"]};
+                border-color: {p["accent_hover"]};
             }}
             QPushButton#primary_btn_large:disabled {{
-                background: #95a5a6;
+                background: {p["surface_alt"]};
+                color: {p["muted_text"]};
+                border-color: {p["border_subtle"]};
             }}
             QLabel#status_label {{
-                color: {p["tab_text"]};
+                color: {p["muted_text"]};
                 font-size: 12px;
             }}
         """)

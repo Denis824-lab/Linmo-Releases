@@ -1,0 +1,24 @@
+{
+  "layout_mode": "document_reflow",
+  "render_warnings": [],
+  "document_layout_selected": true,
+  "split_mixed_header_body": false,
+  "candidate_regions": 1,
+  "line_count": 33,
+  "paragraph_count": 1,
+  "rendered_line_count": 29,
+  "clipped_line_count": 0,
+  "font_size": 15,
+  "fit_pass": true,
+  "blocks": [
+    {
+      "role": "paragraph",
+      "source_y": 77,
+      "render_y": 77,
+      "font_size": 15,
+      "rendered_line_count": 29,
+      "clipped_line_count": 0,
+      "fit_pass": true
+    }
+  ]
+}

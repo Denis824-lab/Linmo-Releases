@@ -228,25 +228,25 @@ class SubtitlesPage(QWidget):
             f"""
             QWidget#subtitles_page {{ background: {p["base"]}; }}
             QLabel#subtitles_title {{
-                font-size: 22px; font-weight: 600; color: {p["text"]};
+                font-size: 24px; font-weight: 700; color: {p["text"]};
             }}
             QLabel#subtitles_subtitle {{
-                color: {p["muted"]}; font-size: 12px;
+                color: {p["muted_text"]}; font-size: 13px;
             }}
             QLabel#subtitles_section_label {{
                 color: {p["text"]}; font-size: 14px; font-weight: 600;
             }}
             QFrame#subtitle_mode_card {{
-                background: {p["card"]};
-                border: 2px solid {p["card_border"]};
-                border-radius: 12px;
+                background: {p["surface_elevated"]};
+                border: 1px solid {p["border_default"]};
+                border-radius: 18px;
             }}
             QFrame#subtitle_mode_card:hover {{
-                border-color: {p["btn_hover"]};
+                border-color: {p["border_strong"]};
             }}
             QFrame#subtitle_mode_card[active="true"] {{
-                border-color: #2f6dd5;
-                background: rgba(47,109,213,0.08);
+                border-color: {p["accent"]};
+                background: {p["accent_soft"]};
             }}
             QLabel#subtitle_card_icon {{ font-size: 28px; background: transparent; color: {p["text"]}; }}
             QLabel#subtitle_card_title {{
@@ -266,12 +266,12 @@ class SubtitlesPage(QWidget):
             }}
             QPushButton#preset_button {{
                 background: {p["btn_bg"]}; color: {p["text"]};
-                padding: 6px 16px; border: 1px solid {p["card_border"]};
-                border-radius: 6px;
+                padding: 7px 16px; border: 1px solid {p["border_default"]};
+                border-radius: 12px;
             }}
             QPushButton#preset_button:hover {{ background: {p["btn_hover"]}; }}
             QPushButton#preset_button:checked {{
-                background: #2f6dd5; color: white; border-color: #2f6dd5;
+                background: {p["accent"]}; color: white; border-color: {p["accent"]};
             }}
             QLabel#slider_label {{
                 color: {p["text"]}; font-size: 12px; background: transparent;
@@ -284,10 +284,10 @@ class SubtitlesPage(QWidget):
             }}
             QSlider::handle:horizontal {{
                 width: 14px; height: 14px; margin: -5px 0;
-                background: #2f6dd5; border-radius: 7px;
+                background: {p["accent"]}; border-radius: 7px;
             }}
             QSlider::sub-page:horizontal {{
-                background: #2f6dd5; border-radius: 2px;
+                background: {p["accent"]}; border-radius: 2px;
             }}
             """
         )

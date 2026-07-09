@@ -1,0 +1,6 @@
+[
+  "Windows OCR returned no text",
+  "Tesseract returned no text",
+  "Использован резервный сплошной OCR без точной разметки блоков",
+  "source_text_leak: region 1: Vienna"
+]

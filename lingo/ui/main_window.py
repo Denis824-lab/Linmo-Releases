@@ -220,12 +220,36 @@ class MainWindow(QMainWindow):
             f"""
             QMainWindow {{ background: {p["base"]}; }}
             QStackedWidget {{ background: transparent; }}
+            QScrollBar:vertical {{
+                background: transparent;
+                width: 10px;
+                margin: 6px 2px 6px 0;
+            }}
+            QScrollBar::handle:vertical {{
+                background: {p["scrollbar"]};
+                border-radius: 5px;
+                min-height: 36px;
+            }}
+            QScrollBar::handle:vertical:hover {{
+                background: {p["scrollbar_hover"]};
+            }}
+            QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical,
+            QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical,
+            QScrollBar:horizontal, QScrollBar::handle:horizontal,
+            QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal,
+            QScrollBar::add-page:horizontal, QScrollBar::sub-page:horizontal {{
+                background: transparent;
+                border: none;
+                height: 0px;
+                width: 0px;
+            }}
             """
         )
         self.sidebar._apply_style()
-        settings = self._pages.get("settings")
-        if isinstance(settings, SettingsPage):
-            settings._apply_style()
+        for page in self._pages.values():
+            apply_style = getattr(page, "_apply_style", None)
+            if callable(apply_style):
+                apply_style()
 
     def set_theme_mode(self, mode: str) -> None:
         if mode not in {"dark", "light", "system"}:

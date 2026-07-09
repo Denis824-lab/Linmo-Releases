@@ -1,0 +1,33 @@
+{
+  "layout_mode": "document_reflow",
+  "render_warnings": [],
+  "document_layout_selected": true,
+  "split_mixed_header_body": false,
+  "candidate_regions": 2,
+  "line_count": 26,
+  "paragraph_count": 2,
+  "rendered_line_count": 23,
+  "clipped_line_count": 0,
+  "font_size": 14,
+  "fit_pass": true,
+  "blocks": [
+    {
+      "role": "paragraph",
+      "source_y": 77,
+      "render_y": 77,
+      "font_size": 14,
+      "rendered_line_count": 11,
+      "clipped_line_count": 0,
+      "fit_pass": true
+    },
+    {
+      "role": "paragraph",
+      "source_y": 363,
+      "render_y": 363,
+      "font_size": 14,
+      "rendered_line_count": 12,
+      "clipped_line_count": 0,
+      "fit_pass": true
+    }
+  ]
+}

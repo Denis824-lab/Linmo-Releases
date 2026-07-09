@@ -1,0 +1,51 @@
+{
+  "layout_mode": "document_reflow",
+  "render_warnings": [],
+  "document_layout_selected": true,
+  "split_mixed_header_body": false,
+  "candidate_regions": 4,
+  "line_count": 4,
+  "paragraph_count": 3,
+  "rendered_line_count": 34,
+  "clipped_line_count": 0,
+  "font_size": 14,
+  "fit_pass": true,
+  "blocks": [
+    {
+      "role": "title",
+      "source_y": 16,
+      "render_y": 30,
+      "font_size": 18,
+      "rendered_line_count": 2,
+      "clipped_line_count": 0,
+      "fit_pass": true
+    },
+    {
+      "role": "paragraph",
+      "source_y": 50,
+      "render_y": 52,
+      "font_size": 14,
+      "rendered_line_count": 9,
+      "clipped_line_count": 0,
+      "fit_pass": true
+    },
+    {
+      "role": "paragraph",
+      "source_y": 192,
+      "render_y": 194,
+      "font_size": 15,
+      "rendered_line_count": 9,
+      "clipped_line_count": 0,
+      "fit_pass": true
+    },
+    {
+      "role": "paragraph",
+      "source_y": 362,
+      "render_y": 372,
+      "font_size": 15,
+      "rendered_line_count": 14,
+      "clipped_line_count": 0,
+      "fit_pass": true
+    }
+  ]
+}

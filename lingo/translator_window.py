@@ -1114,6 +1114,7 @@ class TranslatorWindow(QMainWindow):
         # субтитры (видео / звонок)
         self._subtitle_worker = None
         self._subtitle_overlay = None
+        self._subtitle_history_pending: dict[int, str] = {}
         self._sub_source = "en"
         self._sub_target = "ru"
         self._sub_mode = None          # "video" | "call" | None
@@ -1232,7 +1233,9 @@ class TranslatorWindow(QMainWindow):
         editors_layout.setSpacing(12)
 
         splitter = QSplitter(Qt.Orientation.Horizontal)
+        splitter.setObjectName("translator_splitter")
         splitter.setChildrenCollapsible(False)
+        splitter.setHandleWidth(12)
         self.input_edit = QPlainTextEdit()
         self.input_edit.setPlaceholderText(t("translator.input_placeholder"))
         self.output_edit = QPlainTextEdit()
@@ -1364,30 +1367,44 @@ class TranslatorWindow(QMainWindow):
         is_light = self._theme_mode == "light"
         if is_light:
             return {
-                "base": "#f4f6f8",
-                "text": "#1f2328",
-                "muted": "#5f6b7a",
-                "field_label": "#4d5968",
-                "card": "rgba(255,255,255,0.82)" if has_bg else "#ffffff",
-                "card_border": "rgba(70,84,102,0.14)",
-                "edit_bg": "rgba(255,255,255,0.90)" if has_bg else "#ffffff",
-                "btn_bg": "#e4e8ee",
-                "btn_hover": "#d7dde6",
-                "input_border": "#d0d5dc",
-                "status_bg": "#edf1f5",
+                "base": "#f3f5f8",
+                "text": "#172033",
+                "muted": "#5f6d82",
+                "field_label": "#516074",
+                "card": "rgba(255,255,255,0.88)" if has_bg else "#ffffff",
+                "card_border": "rgba(35,52,84,0.10)",
+                "edit_bg": "rgba(255,255,255,0.95)" if has_bg else "#ffffff",
+                "btn_bg": "#e6ebf2",
+                "btn_hover": "#d9e2ef",
+                "input_border": "#ced7e3",
+                "input_focus": "#2f6dd5",
+                "status_bg": "#e8edf5",
+                "accent": "#2f6dd5",
+                "accent_hover": "#3a79de",
+                "surface_alt": "#f1f5f9",
+                "border_subtle": "rgba(23,32,51,0.06)",
+                "border_strong": "rgba(23,32,51,0.18)",
+                "selection": "rgba(47,109,213,0.22)",
             }
         return {
-            "base": "#2b2b2b",
-            "text": "#e8e8e8",
-            "muted": "#a8b0bb",
-            "field_label": "#aeb5bf",
+            "base": "#161a22",
+            "text": "#f3f6fb",
+            "muted": "#a6b0c0",
+            "field_label": "#bbc5d3",
             "card": "rgba(255,255,255,0.04)",
             "card_border": "rgba(255,255,255,0.08)",
-            "edit_bg": "rgba(30,30,30,170)" if has_bg else "#1f1f1f",
-            "btn_bg": "#3a3a3a",
-            "btn_hover": "#474747",
-            "input_border": "#404040",
-            "status_bg": "#2b2b2b",
+            "edit_bg": "rgba(19,24,33,0.86)" if has_bg else "#151b24",
+            "btn_bg": "#242b37",
+            "btn_hover": "#2d3645",
+            "input_border": "#313a49",
+            "input_focus": "#4d8dff",
+            "status_bg": "#131821",
+            "accent": "#3b7cff",
+            "accent_hover": "#4a89ff",
+            "surface_alt": "#1d2430",
+            "border_subtle": "rgba(255,255,255,0.05)",
+            "border_strong": "rgba(255,255,255,0.16)",
+            "selection": "rgba(77,141,255,0.26)",
         }
 
     def _apply_appearance(self) -> None:
@@ -1404,7 +1421,11 @@ class TranslatorWindow(QMainWindow):
         input_border = palette["input_border"]
         status_bg = palette["status_bg"]
         has_bg = bool(self._bg_image)
-        _arrow_svg = os.path.join(os.path.dirname(APP_DIR), "assets", "arrow_down.svg").replace("\\", "/")
+        arrow_candidates = [
+            os.path.join(os.path.dirname(APP_DIR), "assets", "arrow_down.svg"),
+            os.path.join(APP_DIR, "assets", "arrow_down.svg"),
+        ]
+        _arrow_svg = next((path for path in arrow_candidates if os.path.exists(path)), arrow_candidates[0]).replace("\\", "/")
 
         window_bg = "transparent" if has_bg else base
         self.setStyleSheet(f"""
@@ -1417,7 +1438,7 @@ class TranslatorWindow(QMainWindow):
             QFrame#translator_top_card, QFrame#translator_editors_card {{
                 background: {card};
                 border: 1px solid {card_border};
-                border-radius: 14px;
+                border-radius: 18px;
             }}
             QMenuBar {{ background: {base}; color: {text}; }}
             QMenuBar::item {{ padding: 4px 10px; background: transparent; }}
@@ -1435,13 +1456,16 @@ class TranslatorWindow(QMainWindow):
             }}
             QPlainTextEdit {{
                 background: {edit_bg}; color: {text};
-                border: 1px solid rgba(128,128,128,120); border-radius: 10px;
-                padding: 10px; font-size: {self._font_size}pt;
-                selection-background-color: #2f6dd5;
+                border: 1px solid {input_border}; border-radius: 14px;
+                padding: 12px; font-size: {self._font_size}pt;
+                selection-background-color: {palette["selection"]};
+            }}
+            QPlainTextEdit:focus {{
+                border: 1px solid {palette["input_focus"]};
             }}
             QComboBox {{
                 background: {edit_bg}; color: {text};
-                padding: 10px 14px; border-radius: 10px;
+                padding: 10px 14px; border-radius: 12px;
                 border: 1px solid {input_border};
                 min-height: 22px; font-size: 13px;
             }}
@@ -1449,7 +1473,7 @@ class TranslatorWindow(QMainWindow):
                 border: 1px solid {btn_hover};
             }}
             QComboBox:focus {{
-                border: 1px solid #2f6dd5;
+                border: 1px solid {palette["input_focus"]};
             }}
             QComboBox::drop-down {{
                 subcontrol-origin: padding;
@@ -1468,34 +1492,46 @@ class TranslatorWindow(QMainWindow):
             }}
             QPushButton {{
                 background: {btn_bg}; color: {text};
-                padding: 8px 14px; border: none; border-radius: 8px;
+                padding: 9px 14px; border: 1px solid {card_border}; border-radius: 12px;
             }}
-            QPushButton:hover {{ background: {btn_hover}; }}
+            QPushButton:hover {{ background: {btn_hover}; border-color: {palette["border_strong"]}; }}
             QPushButton#swap_button {{
                 font-size: 16px; font-weight: 700; padding: 6px 0;
                 background: {btn_bg}; border: 1px solid {input_border};
-                border-radius: 20px; min-width: 36px; max-width: 36px;
-                min-height: 36px; max-height: 36px;
+                border-radius: 20px; min-width: 40px; max-width: 40px;
+                min-height: 40px; max-height: 40px;
             }}
             QPushButton#swap_button:hover {{
-                background: {btn_hover}; border-color: #2f6dd5;
+                background: {btn_hover}; border-color: {palette["input_focus"]};
             }}
             QPushButton#compact_action_button {{
-                min-width: 40px; max-width: 40px; min-height: 40px; max-height: 40px;
+                min-width: 42px; max-width: 42px; min-height: 42px; max-height: 42px;
                 padding: 0; font-size: 18px;
             }}
             QPushButton#secondary_action_button {{
+                background: {palette["surface_alt"]};
                 padding: 9px 14px;
             }}
             QPushButton#primary_action_button {{
-                background: #2f6dd5; color: white; font-weight: 700;
+                background: {palette["accent"]}; color: white; font-weight: 700;
+                border-color: {palette["accent"]};
                 padding: 9px 20px;
             }}
-            QPushButton#primary_action_button:hover {{ background: #3879e0; }}
+            QPushButton#primary_action_button:hover {{ background: {palette["accent_hover"]}; border-color: {palette["accent_hover"]}; }}
             QCheckBox {{ spacing: 8px; }}
-            QStatusBar {{ color: {text}; background: {status_bg}; }}
+            QStatusBar {{ color: {text}; background: {status_bg}; border-top: 1px solid {palette["border_subtle"]}; }}
             QLabel#status_network_label, QLabel#status_activity_label {{
                 color: {text}; padding: 0 8px; background: transparent;
+            }}
+            QSplitter#translator_splitter::handle {{
+                background: transparent;
+            }}
+            QSplitter#translator_splitter::handle:horizontal {{
+                width: 12px;
+                margin: 18px 0;
+                border-radius: 6px;
+                background: {palette["surface_alt"]};
+                border: 1px solid {palette["border_subtle"]};
             }}
         """)
 
@@ -1823,6 +1859,7 @@ class TranslatorWindow(QMainWindow):
     def stop_subtitles(self) -> None:
         self._logger.info("Остановка субтитров")
         self._sub_mode = None
+        self._subtitle_history_pending.clear()
         if self._subtitle_worker is not None:
             self._subtitle_worker.stop()
             self._subtitle_worker.wait(2000)
@@ -1850,9 +1887,26 @@ class TranslatorWindow(QMainWindow):
         if original and seq >= self._sub_orig_seq:
             self._sub_orig_seq = seq
             ov.set_original(original)
+            if is_final:
+                self._subtitle_history_pending[seq] = original
         if translated and seq >= self._sub_tx_seq:
             self._sub_tx_seq = seq
             ov.set_translation(translated)
+            pending_original = self._subtitle_history_pending.pop(seq, "")
+            if pending_original:
+                try:
+                    from lingo.core.history import add_subtitle_entry
+
+                    add_subtitle_entry(
+                        self.source_lang.currentData(),
+                        self.target_lang.currentData(),
+                        pending_original,
+                        translated,
+                        getattr(self._translation_provider, "name", ""),
+                        meta={"mode": self._sub_mode or "", "seq": seq},
+                    )
+                except Exception:
+                    self._logger.exception("Failed to persist subtitle history entry")
 
     def _on_subtitle_status(self, text: str) -> None:
         if self._subtitle_overlay is not None:

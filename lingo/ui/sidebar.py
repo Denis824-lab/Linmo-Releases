@@ -119,6 +119,8 @@ class Sidebar(QFrame):
         self.setFixedWidth(self.BUTTON_WIDTH + 8)
 
         self._buttons: dict[str, QToolButton] = {}
+        self._sections: dict[str, SidebarSection] = {section.section_id: section for section in sections}
+        self._icon_labels: dict[str, QLabel] = {}
         self._group = QButtonGroup(self)
         self._group.setExclusive(True)
         self._group.idToggled.connect(self._on_toggled)
@@ -192,11 +194,19 @@ class Sidebar(QFrame):
         inner.addWidget(text_label)
 
         self._buttons[section.section_id] = btn
+        self._icon_labels[section.section_id] = icon_label
         self._group.addButton(btn, button_id)
         layout.addWidget(btn)
 
     def _apply_style(self) -> None:
         p = get_palette()
+        for section_id, icon_label in self._icon_labels.items():
+            section = self._sections.get(section_id)
+            if section and section.icon_path:
+                try:
+                    icon_label.setPixmap(_render_svg_icon(section.icon_path, p["text"], self.ICON_FONT_PX))
+                except Exception:
+                    icon_label.setText(section.icon)
         self.setStyleSheet(
             f"""
             QFrame#sidebar {{
@@ -205,18 +215,21 @@ class Sidebar(QFrame):
             }}
             QToolButton {{
                 background: transparent;
-                border: none;
-                border-radius: 8px;
+                border: 1px solid transparent;
+                border-radius: 18px;
                 padding: 0;
             }}
             QToolButton:hover {{
-                background: {p["btn_hover"]};
+                background: {p["surface_alt"]};
+                border-color: {p["border_default"]};
             }}
             QToolButton:checked {{
-                background: {p["accent"]};
+                background: {p["accent_soft"]};
+                border-color: {p["accent"]};
             }}
             QToolButton:checked:hover {{
-                background: {p["accent_hover"]};
+                background: {p["accent_soft"]};
+                border-color: {p["accent_hover"]};
             }}
             QLabel#sidebar_icon {{
                 color: {p["text"]};
@@ -229,10 +242,10 @@ class Sidebar(QFrame):
                 background: transparent;
             }}
             QToolButton:hover QLabel {{
-                color: #ffffff;
+                color: {p["text"]};
             }}
             QToolButton:checked QLabel {{
-                color: #ffffff;
+                color: {p["text"]};
                 font-weight: 600;
             }}
             """
