@@ -1,7 +1,0 @@
-[
-  "Windows OCR returned no text",
-  "Tesseract returned no text",
-  "Использован резервный сплошной OCR без точной разметки блоков",
-  "source_text_leak: region 1: but train was an hour late",
-  "source_text_leak: region 2: get recipe for Mina"
-]

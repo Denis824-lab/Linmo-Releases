@@ -1,0 +1,16 @@
+{
+  "frame_width": 64,
+  "frame_height": 64,
+  "columns": 4,
+  "display_scale": 2,
+  "logo_rect": [23, 37, 18, 12],
+  "states": {
+    "IDLE": {"frames": [0, 1, 2], "interval_ms": 180, "loop": true},
+    "BLINK": {"frames": [4, 5, 6], "interval_ms": 90, "loop": false},
+    "DRAGGED": {"frames": [8, 9, 10], "interval_ms": 100, "loop": true},
+    "READING": {"frames": [12, 13, 14, 15], "interval_ms": 120, "loop": true},
+    "SCANNING": {"frames": [16, 17, 18, 19], "interval_ms": 120, "loop": true},
+    "LISTENING": {"frames": [20, 21, 22, 23], "interval_ms": 120, "loop": true},
+    "SUCCESS": {"frames": [24, 25, 26, 27], "interval_ms": 120, "loop": false}
+  }
+}

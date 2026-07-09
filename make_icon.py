@@ -16,8 +16,9 @@ import sys
 from PIL import Image
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-SRC = os.path.join(HERE, "icon.png")
-DST = os.path.join(HERE, "icon.ico")
+ASSETS = os.path.join(HERE, "assets")
+SRC = os.path.join(ASSETS, "icon.png")
+DST = os.path.join(ASSETS, "icon.ico")
 
 SIZES = [(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)]
 

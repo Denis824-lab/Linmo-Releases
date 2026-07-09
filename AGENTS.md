@@ -29,7 +29,7 @@ lingo/
     logging.py                ротация логов в %LOCALAPPDATA%\Lingo\logs\
   ui/
     main_window.py            MainWindow: sidebar + QStackedWidget, темы, tray, mini
-    sidebar.py                секции навигации (использует icons/*.svg)
+    sidebar.py                секции навигации (использует assets/sidebar/*.svg)
     theme.py / tray.py / mini_window.py / quick_translate.py
     pages/                    translator, subtitles, settings, history, documents,
                               image_translate(stub), account, onboarding, team, stub_page
@@ -42,15 +42,15 @@ server/                       Firebase Cloud Functions: issueLicense, validateLi
                               redeemMasterKey, payment webhooks (ЮKassa/Stripe)
 browser_extension/            Manifest V3 popup-переводчик (Chrome/Firefox)
 tools/                        generate_master_key.py, obfuscate.py
-assets/                       logo, auth_bg, SSO-иконки (google/facebook/apple.svg), arrow_down.svg
-icons/                        SVG-иконки сайдбара (русские имена)
+assets/                       все ресурсы: logo, auth_bg, icon.ico/png, SSO-иконки, sidebar-иконки
+  sidebar/                    SVG-иконки сайдбара (русские имена)
 ```
 
 ## Как запускать и собирать
 - Запуск: `venv\Scripts\python.exe main.py` или `Запустить переводчик.bat`.
 - Сборка EXE: `Собрать приложение.bat` (PyInstaller, `--collect-all keyboard`).
 - Сборка с обфускацией: `Собрать с обфускацией.bat` (PyArmor → PyInstaller).
-- Иконка: `make_icon.py` (`icon.png` → `icon.ico`).
+- Иконка: `make_icon.py` (`assets/icon.png` → `assets/icon.ico`).
 - Зависимости: `requirements.txt`.
 
 ## Соглашения

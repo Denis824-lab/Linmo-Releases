@@ -11,18 +11,17 @@ from PySide6.QtCore import QObject, QPointF, QPropertyAnimation, QRunnable, QThr
 from PySide6.QtGui import QColor, QDragEnterEvent, QDragLeaveEvent, QDropEvent, QImage, QKeySequence, QPainter, QPainterPath, QPixmap, QShortcut
 from PySide6.QtWidgets import (
     QApplication,
-    QCheckBox,
     QComboBox,
     QDialog,
     QFileDialog,
     QFrame,
-    QGraphicsDropShadowEffect,
     QHBoxLayout,
     QLabel,
     QMessageBox,
     QPushButton,
     QScrollArea,
     QSplitter,
+    QStackedWidget,
     QSizePolicy,
     QTextEdit,
     QVBoxLayout,
@@ -39,6 +38,7 @@ from lingo.core.history import add_screen_entry
 from lingo.core.translate_providers import DEFAULT_PROVIDER
 from lingo.i18n import t
 from lingo.ui.theme import get_palette
+from lingo.ui.widgets import AppButton, AppComboBox, HoverCard, ToggleSwitch, VectorDropFrame
 
 _LANGUAGES = [
     ("auto", "Auto"),
@@ -149,24 +149,15 @@ class ImageTranslateWorker(QRunnable):
             self.signals.failed.emit(str(exc))
 
 
-class CardFrame(QFrame):
-    """Base card with shadow and rounded corners."""
+class CardFrame(HoverCard):
+    """Premium border-only card used by the image translation page."""
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
         self.setObjectName("card_frame")
-        self._setup_shadow()
-
-    def _setup_shadow(self) -> None:
-        shadow = QGraphicsDropShadowEffect(self)
-        shadow.setBlurRadius(12)
-        shadow.setXOffset(0)
-        shadow.setYOffset(2)
-        shadow.setColor(QColor(0, 0, 0, 40))
-        self.setGraphicsEffect(shadow)
 
 
-class DropZone(CardFrame):
+class DropZone(VectorDropFrame):
     """Drag-and-drop zone with animated border."""
 
     file_dropped = Signal(str)
@@ -216,8 +207,7 @@ class DropZone(CardFrame):
         if self._drag_active != active:
             self._drag_active = active
             self.setProperty("drag_active", "true" if active else "false")
-            self.style().unpolish(self)
-            self.style().polish(self)
+            self.update()
 
 
 class StatusIndicator(QWidget):
@@ -448,11 +438,11 @@ class CollapsibleSection(QWidget):
         self.setVisible(not self.isVisible())
 
 
-class PulseButton(QPushButton):
+class PulseButton(AppButton):
     """Button with pulse animation during loading."""
 
     def __init__(self, text: str, parent=None) -> None:
-        super().__init__(text, parent)
+        super().__init__(text, parent=parent)
         self._pulse_animation: QPropertyAnimation | None = None
 
     def start_pulse(self) -> None:
@@ -483,38 +473,95 @@ class ClickablePreviewLabel(QLabel):
         super().mousePressEvent(event)
 
 
-class PreviewLabel(ClickablePreviewLabel):
+class ZoomableImageView(QScrollArea):
+    clicked = Signal()
+
     def __init__(self, placeholder: str, parent=None) -> None:
-        super().__init__(placeholder, parent)
+        super().__init__(parent)
+        self.setWidgetResizable(True)
+        self.setFrameShape(QFrame.Shape.NoFrame)
         self.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.setMinimumSize(220, 220)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
-        self.setWordWrap(True)
-        self._base_pixmap: QPixmap | None = None
         self._placeholder = placeholder
+        self._base_pixmap: QPixmap | None = None
+        self._zoom_multiplier = 1.0
+        self._fit_mode = "contain"
+        self._label = ClickablePreviewLabel()
+        self._label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self._label.setWordWrap(True)
+        self._label.clicked.connect(self.clicked.emit)
+        self.setWidget(self._label)
         self._set_placeholder()
 
     def _set_placeholder(self) -> None:
-        self.setText(self._placeholder)
-        self.setPixmap(QPixmap())
+        self._label.setText(self._placeholder)
+        self._label.setPixmap(QPixmap())
+        self._label.resize(self.viewport().size())
+
+    def set_placeholder(self, text: str | None = None) -> None:
+        if text:
+            self._placeholder = text
+        self._base_pixmap = None
+        self._zoom_multiplier = 1.0
+        self._set_placeholder()
+
+    def pixmap(self) -> QPixmap | None:
+        return self._label.pixmap()
+
+    def set_fit_mode(self, mode: str) -> None:
+        self._fit_mode = mode if mode in {"contain", "width"} else "contain"
+        self._zoom_multiplier = 1.0
+        self._refresh()
 
     def set_image(self, pixmap: QPixmap | None) -> None:
         self._base_pixmap = pixmap
+        self._zoom_multiplier = 1.0
         self._refresh()
+
+    def reset_zoom(self) -> None:
+        self._zoom_multiplier = 1.0
+        self._refresh()
+
+    def _fit_scale(self) -> float:
+        if self._base_pixmap is None or self._base_pixmap.isNull():
+            return 1.0
+        view_w = max(1, self.viewport().width() - 24)
+        view_h = max(1, self.viewport().height() - 24)
+        base_w = max(1, self._base_pixmap.width())
+        base_h = max(1, self._base_pixmap.height())
+        if self._fit_mode == "width":
+            return view_w / base_w
+        return min(view_w / base_w, view_h / base_h)
 
     def _refresh(self) -> None:
         if self._base_pixmap is None or self._base_pixmap.isNull():
             self._set_placeholder()
             return
-        target = self.contentsRect().size() - QSize(24, 24)
+        fit_scale = self._fit_scale()
+        scale = max(0.15, min(6.0, fit_scale * self._zoom_multiplier))
         scaled = self._base_pixmap.scaled(
-            max(1, target.width()),
-            max(1, target.height()),
+            max(1, int(self._base_pixmap.width() * scale)),
+            max(1, int(self._base_pixmap.height() * scale)),
             Qt.AspectRatioMode.KeepAspectRatio,
             Qt.TransformationMode.SmoothTransformation,
         )
-        self.setText("")
-        self.setPixmap(scaled)
+        self._label.setText("")
+        self._label.setPixmap(scaled)
+        self._label.resize(scaled.size())
+
+    def wheelEvent(self, event) -> None:
+        if self._base_pixmap is None or self._base_pixmap.isNull():
+            super().wheelEvent(event)
+            return
+        angle = event.angleDelta().y()
+        if angle == 0:
+            super().wheelEvent(event)
+            return
+        self._zoom_multiplier *= 1.12 if angle > 0 else 1 / 1.12
+        self._zoom_multiplier = max(0.5, min(4.5, self._zoom_multiplier))
+        self._refresh()
+        event.accept()
 
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
@@ -522,6 +569,8 @@ class PreviewLabel(ClickablePreviewLabel):
 
 
 class ImageTranslatePage(QWidget):
+    mascot_state_requested = Signal(str)
+
     def __init__(self, translator_window, parent=None) -> None:
         super().__init__(parent)
         self._translator_window = translator_window
@@ -536,8 +585,13 @@ class ImageTranslatePage(QWidget):
         self._preview_mode = str(self._settings.value("image_translate/preview_mode", "split") or "split")
         if self._preview_mode not in {"split", "single"}:
             self._preview_mode = "split"
+        self._result_preview_mode = str(
+            self._settings.value("image_translate/result_preview_mode", "overlay") or "overlay"
+        )
+        if self._result_preview_mode not in {"overlay", "reading"}:
+            self._result_preview_mode = "overlay"
         self._single_preview_content = str(self._settings.value("image_translate/single_preview_content", "result") or "result")
-        if self._single_preview_content not in {"original", "result"}:
+        if self._single_preview_content not in {"original", "result", "reading"}:
             self._single_preview_content = "result"
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.setAcceptDrops(True)
@@ -578,7 +632,7 @@ class ImageTranslatePage(QWidget):
 
         header_layout.addStretch()
 
-        self._pipeline_btn = QPushButton(t("screen.about_pipeline"))
+        self._pipeline_btn = AppButton(t("screen.about_pipeline"), "ghost")
         self._pipeline_btn.setObjectName("ghost_btn")
         self._pipeline_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self._pipeline_btn.clicked.connect(self._show_pipeline_info)
@@ -590,12 +644,14 @@ class ImageTranslatePage(QWidget):
         subtitle.setObjectName("page_subtitle")
         root.addWidget(subtitle)
 
-        preview_shell = CardFrame()
+        # The two preview panels are already cards. A third enclosing card
+        # creates doubled borders and clipped rounded corners at some DPIs.
+        preview_shell = QWidget()
         preview_shell.setObjectName("preview_shell")
         preview_shell.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         preview_shell_layout = QVBoxLayout(preview_shell)
-        preview_shell_layout.setContentsMargins(18, 16, 18, 18)
-        preview_shell_layout.setSpacing(14)
+        preview_shell_layout.setContentsMargins(0, 8, 0, 0)
+        preview_shell_layout.setSpacing(12)
 
         preview_toolbar = QHBoxLayout()
         preview_toolbar.setSpacing(10)
@@ -604,14 +660,14 @@ class ImageTranslatePage(QWidget):
         preview_mode_label.setObjectName("card_title")
         preview_toolbar.addWidget(preview_mode_label)
 
-        self._split_mode_btn = QPushButton(t("screen.view_mode_split"))
+        self._split_mode_btn = AppButton(t("screen.view_mode_split"))
         self._split_mode_btn.setObjectName("mode_btn")
         self._split_mode_btn.setCheckable(True)
         self._split_mode_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self._split_mode_btn.clicked.connect(lambda: self._set_preview_mode("split"))
         preview_toolbar.addWidget(self._split_mode_btn)
 
-        self._single_mode_btn = QPushButton(t("screen.view_mode_single"))
+        self._single_mode_btn = AppButton(t("screen.view_mode_single"))
         self._single_mode_btn.setObjectName("mode_btn")
         self._single_mode_btn.setCheckable(True)
         self._single_mode_btn.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -633,7 +689,7 @@ class ImageTranslatePage(QWidget):
         self._original_zone.setMinimumSize(320, 320)
         self._original_zone.file_dropped.connect(self._load_image_from_path)
         self._original_zone.image_dropped.connect(self._on_zone_image_dropped)
-        self._original_preview = PreviewLabel(t("screen.drop_hint"), self._original_zone)
+        self._original_preview = ZoomableImageView(t("screen.drop_hint"), self._original_zone)
         self._original_preview.clicked.connect(self._show_original_fullscreen)
         self._original_zone.layout().addWidget(self._original_preview)
         self._split_preview.addWidget(self._original_zone)
@@ -644,14 +700,39 @@ class ImageTranslatePage(QWidget):
         result_layout.setContentsMargins(12, 12, 12, 12)
         result_layout.setSpacing(8)
 
+        result_header = QHBoxLayout()
+        result_header.setSpacing(8)
         result_title = QLabel(t("screen.result"))
         result_title.setObjectName("card_title")
-        result_title.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        result_layout.addWidget(result_title)
+        result_title.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        result_header.addWidget(result_title)
+        result_header.addStretch(1)
+        self._result_overlay_btn = AppButton(t("screen.preview_overlay"))
+        self._result_overlay_btn.setObjectName("preview_tab_btn")
+        self._result_overlay_btn.setCheckable(True)
+        self._result_overlay_btn.clicked.connect(lambda: self._set_result_preview_mode("overlay"))
+        result_header.addWidget(self._result_overlay_btn)
+        self._result_reading_btn = AppButton(t("screen.preview_reading"))
+        self._result_reading_btn.setObjectName("preview_tab_btn")
+        self._result_reading_btn.setCheckable(True)
+        self._result_reading_btn.clicked.connect(lambda: self._set_result_preview_mode("reading"))
+        result_header.addWidget(self._result_reading_btn)
+        result_layout.addLayout(result_header)
 
-        self._result_preview = PreviewLabel(t("screen.click_to_open_result"), self._result_card)
+        self._result_stack = QStackedWidget(self._result_card)
+        self._result_preview = ZoomableImageView(t("screen.click_to_open_result"), self._result_card)
         self._result_preview.clicked.connect(self._show_result_fullscreen)
-        result_layout.addWidget(self._result_preview)
+        self._result_stack.addWidget(self._result_preview)
+        self._reading_preview = QTextEdit(self._result_card)
+        self._reading_preview.setObjectName("reading_preview")
+        self._reading_preview.setReadOnly(True)
+        self._reading_preview.setFrameShape(QFrame.Shape.NoFrame)
+        self._reading_preview.setPlaceholderText(t("screen.reading_preview_placeholder"))
+        self._reading_preview.setTextInteractionFlags(
+            Qt.TextInteractionFlag.TextSelectableByMouse | Qt.TextInteractionFlag.TextSelectableByKeyboard
+        )
+        self._result_stack.addWidget(self._reading_preview)
+        result_layout.addWidget(self._result_stack)
         self._split_preview.addWidget(self._result_card)
         self._split_preview.setStretchFactor(0, 3)
         self._split_preview.setStretchFactor(1, 4)
@@ -667,26 +748,44 @@ class ImageTranslatePage(QWidget):
         single_header = QHBoxLayout()
         single_header.setSpacing(8)
 
-        self._single_original_btn = QPushButton(t("screen.original"))
+        self._single_original_btn = AppButton(t("screen.original"))
         self._single_original_btn.setObjectName("preview_tab_btn")
         self._single_original_btn.setCheckable(True)
         self._single_original_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self._single_original_btn.clicked.connect(lambda: self._set_single_preview_content("original"))
         single_header.addWidget(self._single_original_btn)
 
-        self._single_result_btn = QPushButton(t("screen.result"))
+        self._single_result_btn = AppButton(t("screen.preview_overlay"))
         self._single_result_btn.setObjectName("preview_tab_btn")
         self._single_result_btn.setCheckable(True)
         self._single_result_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self._single_result_btn.clicked.connect(lambda: self._set_single_preview_content("result"))
         single_header.addWidget(self._single_result_btn)
 
+        self._single_reading_btn = AppButton(t("screen.preview_reading"))
+        self._single_reading_btn.setObjectName("preview_tab_btn")
+        self._single_reading_btn.setCheckable(True)
+        self._single_reading_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._single_reading_btn.clicked.connect(lambda: self._set_single_preview_content("reading"))
+        single_header.addWidget(self._single_reading_btn)
+
         single_header.addStretch()
         single_layout.addLayout(single_header)
 
-        self._single_preview = PreviewLabel(t("screen.drop_hint"), self._single_preview_card)
+        self._single_stack = QStackedWidget(self._single_preview_card)
+        self._single_preview = ZoomableImageView(t("screen.drop_hint"), self._single_preview_card)
         self._single_preview.clicked.connect(self._show_active_single_preview)
-        single_layout.addWidget(self._single_preview)
+        self._single_stack.addWidget(self._single_preview)
+        self._single_reading_preview = QTextEdit(self._single_preview_card)
+        self._single_reading_preview.setObjectName("reading_preview")
+        self._single_reading_preview.setReadOnly(True)
+        self._single_reading_preview.setFrameShape(QFrame.Shape.NoFrame)
+        self._single_reading_preview.setPlaceholderText(t("screen.reading_preview_placeholder"))
+        self._single_reading_preview.setTextInteractionFlags(
+            Qt.TextInteractionFlag.TextSelectableByMouse | Qt.TextInteractionFlag.TextSelectableByKeyboard
+        )
+        self._single_stack.addWidget(self._single_reading_preview)
+        single_layout.addWidget(self._single_stack)
         preview_row.addWidget(self._single_preview_card, 1)
 
         preview_shell_layout.addLayout(preview_row, 1)
@@ -700,7 +799,7 @@ class ImageTranslatePage(QWidget):
         file_group = QHBoxLayout()
         file_group.setSpacing(8)
 
-        self._select_btn = QPushButton(t("screen.select_screenshot"))
+        self._select_btn = AppButton(t("screen.select_screenshot"), "primary")
         self._select_btn.setObjectName("primary_btn")
         self._select_btn.setFixedHeight(36)
         self._select_btn.setSizePolicy(QSizePolicy.Policy.MinimumExpanding, QSizePolicy.Policy.Fixed)
@@ -708,7 +807,7 @@ class ImageTranslatePage(QWidget):
         self._select_btn.clicked.connect(self._choose_file)
         file_group.addWidget(self._select_btn)
 
-        self._paste_btn = QPushButton(t("screen.paste"))
+        self._paste_btn = AppButton(t("screen.paste"))
         self._paste_btn.setObjectName("secondary_btn")
         self._paste_btn.setFixedHeight(36)
         self._paste_btn.setSizePolicy(QSizePolicy.Policy.MinimumExpanding, QSizePolicy.Policy.Fixed)
@@ -716,7 +815,7 @@ class ImageTranslatePage(QWidget):
         self._paste_btn.clicked.connect(self._paste_from_clipboard)
         file_group.addWidget(self._paste_btn)
 
-        self._save_btn = QPushButton(t("screen.save_result"))
+        self._save_btn = AppButton(t("screen.save_result"))
         self._save_btn.setObjectName("secondary_btn")
         self._save_btn.setFixedHeight(36)
         self._save_btn.setSizePolicy(QSizePolicy.Policy.MinimumExpanding, QSizePolicy.Policy.Fixed)
@@ -732,7 +831,7 @@ class ImageTranslatePage(QWidget):
         lang_group = QHBoxLayout()
         lang_group.setSpacing(8)
 
-        self._src_combo = QComboBox()
+        self._src_combo = AppComboBox()
         self._src_combo.setObjectName("lang_combo")
         self._src_combo.setMinimumWidth(210)
         self._src_combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToContentsOnFirstShow)
@@ -748,7 +847,7 @@ class ImageTranslatePage(QWidget):
         arrow_label.setFixedWidth(24)
         lang_group.addWidget(arrow_label)
 
-        self._tgt_combo = QComboBox()
+        self._tgt_combo = AppComboBox()
         self._tgt_combo.setObjectName("lang_combo")
         self._tgt_combo.setMinimumWidth(140)
         self._tgt_combo.setFixedHeight(36)
@@ -786,7 +885,7 @@ class ImageTranslatePage(QWidget):
 
         status_layout.addStretch()
 
-        self._debug_check = QCheckBox(t("screen.save_diagnostics"))
+        self._debug_check = ToggleSwitch(t("screen.save_diagnostics"))
         self._debug_check.setObjectName("debug_check")
         self._debug_check.setChecked(False)
         self._debug_check.setToolTip(t("screen.save_diagnostics_hint"))
@@ -794,7 +893,7 @@ class ImageTranslatePage(QWidget):
 
         status_layout.addSpacing(8)
 
-        self._ocr_langs_btn = QPushButton(t("screen.install_ocr_languages"))
+        self._ocr_langs_btn = AppButton(t("screen.install_ocr_languages"), "ghost")
         self._ocr_langs_btn.setObjectName("ghost_btn")
         self._ocr_langs_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self._ocr_langs_btn.clicked.connect(self._open_ocr_languages)
@@ -802,7 +901,7 @@ class ImageTranslatePage(QWidget):
 
         status_layout.addSpacing(8)
 
-        self._diagnostics_btn = QPushButton(t("screen.show_details"))
+        self._diagnostics_btn = AppButton(t("screen.show_details"), "ghost")
         self._diagnostics_btn.setObjectName("ghost_btn")
         self._diagnostics_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self._diagnostics_btn.clicked.connect(self._toggle_diagnostics)
@@ -827,15 +926,15 @@ class ImageTranslatePage(QWidget):
         self._diagnostics_panel.add_widget(self._details_text)
 
         root.addWidget(self._diagnostics_panel)
-        root.addStretch(1)
 
     def _apply_style(self) -> None:
         p = get_palette()
-        arrow_svg = os.path.join(
-            os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(__file__)))),
-            "assets",
-            "arrow_down.svg",
-        ).replace("\\", "/")
+        arrow_svg = (
+            "data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' "
+            "width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='M3 4.5 6 7.5 9 4.5' "
+            "fill='none' stroke='%2388888E' stroke-width='1.5' stroke-linecap='round' "
+            "stroke-linejoin='round'/%3E%3C/svg%3E"
+        )
         self.setStyleSheet(
             f"""
             QLabel#title_icon {{
@@ -855,11 +954,7 @@ class ImageTranslatePage(QWidget):
                 border: 1px solid {p["border_subtle"]};
                 border-radius: 12px;
             }}
-            QFrame#preview_shell {{
-                background: {p["surface_elevated"]};
-                border: 1px solid {p["border_default"]};
-                border-radius: 20px;
-            }}
+            QWidget#preview_shell {{ background: transparent; border: none; }}
             QFrame#drop_zone {{
                 background: {p["surface_elevated"]};
                 border: 1px solid {p["border_subtle"]};
@@ -1003,10 +1098,6 @@ class ImageTranslatePage(QWidget):
                 color: {p["muted_text"]};
                 font-size: 12px;
             }}
-            QCheckBox#debug_check {{
-                color: {p["muted_text"]};
-                font-size: 11px;
-            }}
             QLabel#diagnostics_text {{
                 color: {p["muted_text"]};
                 font-size: 11px;
@@ -1018,6 +1109,16 @@ class ImageTranslatePage(QWidget):
                 border-radius: 12px;
                 padding: 10px;
                 font-size: 11px;
+            }}
+            QTextEdit#reading_preview {{
+                background: {p["surface"]};
+                color: {p["text"]};
+                border: 1px solid {p["border_subtle"]};
+                border-radius: 14px;
+                padding: 16px 18px;
+                font-size: 14px;
+                selection-background-color: {p["accent"]};
+                selection-color: white;
             }}
             QLabel#arrow_label {{
                 color: {p["muted_text"]};
@@ -1104,13 +1205,63 @@ class ImageTranslatePage(QWidget):
         self._settings.setValue("image_translate/preview_mode", mode)
         self._apply_preview_mode()
 
+    def _set_result_preview_mode(self, mode: str) -> None:
+        mode = mode if mode in {"overlay", "reading"} else "overlay"
+        if mode == "reading" and not self._result_has_reading_text():
+            mode = "overlay"
+        self._result_preview_mode = mode
+        self._settings.setValue("image_translate/result_preview_mode", mode)
+        self._apply_result_preview_state()
+
     def _set_single_preview_content(self, content: str) -> None:
-        content = content if content in {"original", "result"} else "result"
+        content = content if content in {"original", "result", "reading"} else "result"
         if content == "result" and self._result is None:
             content = "original"
+        if content == "reading" and not self._result_has_reading_text():
+            content = "result" if self._result is not None else "original"
         self._single_preview_content = content
         self._settings.setValue("image_translate/single_preview_content", content)
         self._refresh_single_preview()
+
+    def _result_has_reading_text(self) -> bool:
+        if self._result is None:
+            return False
+        return bool((getattr(self._result, "reading_text", "") or "").strip())
+
+    def _result_prefers_reading(self) -> bool:
+        return bool(getattr(self._result, "document_preview_available", False) and self._result_has_reading_text())
+
+    def _use_width_fit_for_image(self, image: Image.Image | None) -> bool:
+        if image is None:
+            return False
+        width, height = image.size
+        if width <= 0 or height <= 0:
+            return False
+        return (width / float(height)) <= 1.35
+
+    def _apply_preview_fit_modes(self) -> None:
+        original_mode = "width" if self._use_width_fit_for_image(self._input_image) else "contain"
+        self._original_preview.set_fit_mode(original_mode)
+        if self._result is None:
+            self._result_preview.set_fit_mode(original_mode)
+            self._single_preview.set_fit_mode(original_mode)
+            return
+        result_image = getattr(self._result, "output_image", None)
+        result_mode = "width" if self._result_prefers_reading() or self._use_width_fit_for_image(result_image) else "contain"
+        self._result_preview.set_fit_mode(result_mode)
+        self._single_preview.set_fit_mode(original_mode if self._single_preview_content == "original" else result_mode)
+
+    def _apply_result_preview_state(self) -> None:
+        has_reading = self._result_has_reading_text()
+        if self._result_preview_mode == "reading" and not has_reading:
+            self._result_preview_mode = "overlay"
+        self._result_overlay_btn.setChecked(self._result_preview_mode == "overlay")
+        self._result_reading_btn.setChecked(self._result_preview_mode == "reading")
+        self._result_reading_btn.setEnabled(has_reading)
+        self._result_stack.setCurrentWidget(
+            self._reading_preview if self._result_preview_mode == "reading" and has_reading else self._result_preview
+        )
+        self._apply_preview_fit_modes()
 
     def _apply_preview_mode(self) -> None:
         split = self._preview_mode == "split" and self.width() >= 1180
@@ -1118,6 +1269,7 @@ class ImageTranslatePage(QWidget):
         self._single_mode_btn.setChecked(not split)
         self._split_preview.setVisible(split)
         self._single_preview_card.setVisible(not split)
+        self._apply_result_preview_state()
         self._refresh_single_preview()
 
     def resizeEvent(self, event) -> None:
@@ -1128,20 +1280,30 @@ class ImageTranslatePage(QWidget):
         if not hasattr(self, "_single_preview"):
             return
         has_result = self._result is not None
+        has_reading = self._result_has_reading_text()
         if self._single_preview_content == "result" and not has_result:
             self._single_preview_content = "original"
+        if self._single_preview_content == "reading" and not has_reading:
+            self._single_preview_content = "result" if has_result else "original"
         self._single_original_btn.setChecked(self._single_preview_content == "original")
         self._single_result_btn.setChecked(self._single_preview_content == "result")
+        self._single_reading_btn.setChecked(self._single_preview_content == "reading")
         self._single_result_btn.setEnabled(has_result)
+        self._single_reading_btn.setEnabled(has_reading)
 
         if self._single_preview_content == "original":
+            self._single_stack.setCurrentWidget(self._single_preview)
             self._single_preview.set_image(_pil_to_qpixmap(self._input_image) if self._input_image is not None else None)
-        else:
+        elif self._single_preview_content == "result":
+            self._single_stack.setCurrentWidget(self._single_preview)
             pixmap = _pil_to_qpixmap(self._result.output_image) if has_result else None
             self._single_preview.set_image(pixmap)
+        else:
+            self._single_stack.setCurrentWidget(self._single_reading_preview)
+            self._single_reading_preview.setPlainText(getattr(self._result, "reading_text", "") or "")
 
         if self._single_preview.pixmap() is None and self._input_image is None and not has_result:
-            self._single_preview.setText(t("screen.drop_hint"))
+            self._single_preview.set_placeholder(t("screen.drop_hint"))
 
     def _show_pixmap_fullscreen(self, pixmap: QPixmap, title: str) -> None:
         dialog = QDialog(self)
@@ -1165,7 +1327,7 @@ class ImageTranslatePage(QWidget):
     def _show_active_single_preview(self) -> None:
         if self._single_preview_content == "original":
             self._show_original_fullscreen()
-        else:
+        elif self._single_preview_content == "result":
             self._show_result_fullscreen()
 
     def _set_input_image(self, image: Image.Image, path: str | None = None) -> None:
@@ -1178,6 +1340,11 @@ class ImageTranslatePage(QWidget):
         self._original_preview.set_image(_pil_to_qpixmap(self._input_image))
         if self._result is None:
             self._single_preview_content = "original"
+        self._result_preview_mode = "overlay"
+        self._reading_preview.clear()
+        self._single_reading_preview.clear()
+        self._apply_preview_fit_modes()
+        self._apply_result_preview_state()
         self._translate_btn.setEnabled(True)
         self._refresh_single_preview()
         self._set_done_status(t("translator.status_ready"))
@@ -1191,8 +1358,18 @@ class ImageTranslatePage(QWidget):
     def _set_result(self, result) -> None:
         self._result = result
         self._result_preview.set_image(_pil_to_qpixmap(result.output_image))
+        reading_text = (getattr(result, "reading_text", "") or "").strip()
+        self._reading_preview.setPlainText(reading_text)
+        self._single_reading_preview.setPlainText(reading_text)
+        preferred_single = "reading" if self._result_prefers_reading() else "result"
+        if self._result_prefers_reading():
+            self._result_preview_mode = "reading"
+        elif self._result_preview_mode == "reading" and not reading_text:
+            self._result_preview_mode = "overlay"
+        self._apply_preview_fit_modes()
+        self._apply_result_preview_state()
         if self._preview_mode == "single":
-            self._single_preview_content = "result"
+            self._single_preview_content = preferred_single
         self._save_btn.setEnabled(True)
         self._refresh_single_preview()
         engine = getattr(result, "ocr_engine_used", "unknown")
@@ -1202,6 +1379,12 @@ class ImageTranslatePage(QWidget):
         self._append_progress(t("screen.layout_mode", mode=layout_mode))
         if warnings:
             self._append_progress(t("screen.fallback_reason", reason=" | ".join(warnings)))
+        phase_timings = getattr(result, "phase_timings", {}) or {}
+        if phase_timings:
+            ordered = [name for name in ("load", "normalize", "ocr", "layout", "translate", "render", "total") if name in phase_timings]
+            timing_summary = ", ".join(f"{name}: {phase_timings[name]:.1f}s" for name in ordered)
+            if timing_summary:
+                self._append_progress(t("screen.timing_summary", details=timing_summary))
         self._append_progress(
             t(
                 "screen.done_with_pipeline",
@@ -1259,7 +1442,10 @@ class ImageTranslatePage(QWidget):
         self._set_input_image(image, path)
         self._result = None
         self._result_preview.set_image(None)
+        self._reading_preview.clear()
+        self._single_reading_preview.clear()
         self._save_btn.setEnabled(False)
+        self._apply_result_preview_state()
         self._refresh_single_preview()
         self._clear_progress_log()
         if auto_translate:
@@ -1275,7 +1461,10 @@ class ImageTranslatePage(QWidget):
             self._set_input_image(_qimage_to_pil(qimage))
             self._result = None
             self._result_preview.set_image(None)
+            self._reading_preview.clear()
+            self._single_reading_preview.clear()
             self._save_btn.setEnabled(False)
+            self._apply_result_preview_state()
             self._refresh_single_preview()
             self._clear_progress_log()
             QTimer.singleShot(0, self._translate_current)
@@ -1295,6 +1484,7 @@ class ImageTranslatePage(QWidget):
             return
 
         self._toggle_busy(True)
+        self.mascot_state_requested.emit("SCANNING")
         self._clear_progress_log()
         self._append_progress(t("screen.translating"))
         self._set_busy_status()
@@ -1314,9 +1504,11 @@ class ImageTranslatePage(QWidget):
     def _on_translation_finished(self, result) -> None:
         self._toggle_busy(False)
         self._set_result(result)
+        self.mascot_state_requested.emit("SUCCESS")
 
     def _on_translation_failed(self, message: str) -> None:
         self._toggle_busy(False)
+        self.mascot_state_requested.emit("IDLE")
         self._append_progress(message)
         self._set_error_status(message)
         QMessageBox.warning(self, t("screen.title"), message)

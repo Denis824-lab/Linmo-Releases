@@ -26,6 +26,7 @@ from PySide6.QtWidgets import (
 import translator_core as core
 from lingo.i18n import t
 from lingo.ui.theme import get_palette
+from lingo.ui.widgets import AppButton, AppComboBox
 
 
 class _TranslateTask:
@@ -69,26 +70,26 @@ class MiniWindow(QMainWindow):
         self.setCentralWidget(central)
 
         root = QVBoxLayout(central)
-        root.setContentsMargins(12, 12, 12, 12)
+        root.setContentsMargins(16, 16, 16, 16)
         root.setSpacing(8)
 
         lang_row = QHBoxLayout()
         lang_row.setSpacing(6)
-        self.source_lang = QComboBox()
+        self.source_lang = AppComboBox()
         self.source_lang.addItem(core.AUTO_LABEL, core.AUTO_CODE)
         for name, code in core.LANGUAGES.items():
             self.source_lang.addItem(name, code)
-        self.source_lang.setFixedHeight(28)
+        self.source_lang.setFixedHeight(34)
 
-        self.swap_btn = QPushButton("⇄")
-        self.swap_btn.setFixedSize(28, 28)
+        self.swap_btn = AppButton("⇄", "ghost")
+        self.swap_btn.setFixedSize(34, 34)
         self.swap_btn.clicked.connect(self._swap)
 
-        self.target_lang = QComboBox()
+        self.target_lang = AppComboBox()
         for name, code in core.LANGUAGES.items():
             self.target_lang.addItem(name, code)
         self.target_lang.setCurrentText("Русский")
-        self.target_lang.setFixedHeight(28)
+        self.target_lang.setFixedHeight(34)
 
         lang_row.addWidget(self.source_lang, 1)
         lang_row.addWidget(self.swap_btn)
@@ -109,7 +110,7 @@ class MiniWindow(QMainWindow):
 
         btn_row = QHBoxLayout()
         btn_row.addStretch(1)
-        self.translate_btn = QPushButton(t("mini.translate_btn"))
+        self.translate_btn = AppButton(t("mini.translate_btn"), "primary")
         self.translate_btn.setObjectName("mini_translate_btn")
         self.translate_btn.clicked.connect(self._translate)
         btn_row.addWidget(self.translate_btn)
@@ -176,12 +177,12 @@ class MiniWindow(QMainWindow):
             QWidget#mini_central {{
                 background: {p["card"]};
                 border: 1px solid {p["card_border"]};
-                border-radius: 12px;
+                border-radius: 16px;
             }}
             QLabel {{ color: {p["text"]}; background: transparent; }}
             QComboBox {{
                 background: {p["btn_bg"]}; color: {p["text"]};
-                padding: 4px 8px; border-radius: 6px; border: none;
+                padding: 4px 28px 4px 8px; border-radius: 8px; border: 1px solid {p["input_border"]};
                 font-size: 11px;
             }}
             QComboBox QAbstractItemView {{
@@ -190,18 +191,18 @@ class MiniWindow(QMainWindow):
             }}
             QPlainTextEdit {{
                 background: {p["edit_bg"]}; color: {p["text"]};
-                border: 1px solid rgba(128,128,128,80); border-radius: 8px;
-                padding: 6px; font-size: 12px;
+                border: 1px solid {p["input_border"]}; border-radius: 10px;
+                padding: 8px; font-size: 12px;
             }}
             QPushButton {{
                 background: {p["btn_bg"]}; color: {p["text"]};
-                border: none; border-radius: 6px; padding: 5px 14px;
+                border: 1px solid {p["border_default"]}; border-radius: 8px; padding: 5px 14px;
             }}
             QPushButton:hover {{ background: {p["btn_hover"]}; }}
             QPushButton#mini_translate_btn {{
-                background: #2f6dd5; color: white; font-weight: 600;
+                background: {p["accent"]}; color: white; font-weight: 700; border-color: {p["accent"]};
             }}
-            QPushButton#mini_translate_btn:hover {{ background: #3879e0; }}
+            QPushButton#mini_translate_btn:hover {{ background: {p["accent_hover"]}; }}
             QPushButton:disabled {{ opacity: 0.6; }}
             """
         )

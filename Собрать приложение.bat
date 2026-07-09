@@ -21,6 +21,7 @@ if not exist "%~dp0icon.ico" (
     --name "Lingo" ^
     %ICON% ^
     --collect-all keyboard ^
+    --add-data "%~dp0assets;assets" ^
     "%~dp0main.py"
 
 echo.

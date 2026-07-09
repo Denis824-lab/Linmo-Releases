@@ -285,17 +285,15 @@ class AccountPage(QWidget):
         p = get_palette()
         self.setStyleSheet(f"""
             QWidget#account_page {{ background: {p["base"]}; }}
-            QLabel#account_title {{
-                font-size: 22px; font-weight: 600; color: {p["text"]};
-            }}
+            QLabel#account_title {{ font-size: 26px; font-weight: 700; color: {p["text"]}; }}
             QLabel {{ color: {p["text"]}; font-size: 13px; }}
             QFrame#account_card {{
                 background: {p["card"]}; border: 1px solid {p["card_border"]};
-                border-radius: 8px;
+                border-radius: 16px;
             }}
             QPushButton {{
                 background: {p["btn_bg"]}; color: {p["text"]};
-                padding: 8px 16px; border: none; border-radius: 6px;
+                padding: 8px 16px; border: 1px solid {p["border_default"]}; border-radius: 10px;
             }}
             QPushButton:hover {{ background: {p["btn_hover"]}; }}
         """)

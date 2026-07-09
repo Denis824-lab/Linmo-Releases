@@ -19,6 +19,7 @@ obfuscated/
 lingo/config/secrets.py
 
 # Debug / временные артефакты
+tmp/
 tmp_output.png
 test_images/output/
 

@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from math import ceil
 from pathlib import Path
 
 from PySide6.QtCore import QRectF, Qt, Signal
@@ -19,6 +20,7 @@ from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import (
     QButtonGroup,
     QFrame,
+    QHBoxLayout,
     QLabel,
     QToolButton,
     QVBoxLayout,
@@ -45,10 +47,17 @@ class SidebarSection:
 
 
 _PROJECT_ROOT = Path(__file__).parent.parent.parent
-ICONS_DIR = _PROJECT_ROOT / "icons"
+ICONS_DIR = _PROJECT_ROOT / "assets" / "sidebar"
 
 
-def _render_svg_icon(svg_path: str, color: str, size: int) -> QPixmap:
+def _render_svg_icon(svg_path: str, color: str, size: int, dpr: float = 1.0) -> QPixmap:
+    """Rasterize an SVG once at native device resolution into a square canvas.
+
+    Sidebar assets have mixed non-square viewBoxes. Rendering each one at its
+    raw aspect ratio and then squeezing it into a fixed QLabel clipped wide
+    assets and caused a second blurry Qt scale pass. A square HiDPI canvas
+    gives every icon the same optical box and preserves vector edges.
+    """
     renderer = QSvgRenderer(svg_path)
     view_box = renderer.viewBoxF()
     if view_box.isValid() and view_box.width() > 0 and view_box.height() > 0:
@@ -56,18 +65,27 @@ def _render_svg_icon(svg_path: str, color: str, size: int) -> QPixmap:
     else:
         aspect = 1.0
 
-    w = max(1, int(size * aspect))
-    h = size
+    pixel_size = max(1, ceil(size * max(1.0, dpr)))
+    padding = max(1, round(pixel_size * 0.10))
+    available = max(1, pixel_size - padding * 2)
+    if aspect >= 1.0:
+        w = available
+        h = max(1, round(available / aspect))
+    else:
+        h = available
+        w = max(1, round(available * aspect))
+    x = (pixel_size - w) / 2
+    y = (pixel_size - h) / 2
 
-    source = QPixmap(w, h)
+    source = QPixmap(pixel_size, pixel_size)
     source.fill(Qt.GlobalColor.transparent)
     painter = QPainter(source)
     painter.setRenderHint(QPainter.RenderHint.Antialiasing)
     painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
-    renderer.render(painter, QRectF(0, 0, w, h))
+    renderer.render(painter, QRectF(x, y, w, h))
     painter.end()
 
-    result = QPixmap(w, h)
+    result = QPixmap(pixel_size, pixel_size)
     result.fill(Qt.GlobalColor.transparent)
     painter = QPainter(result)
     painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceOver)
@@ -75,8 +93,45 @@ def _render_svg_icon(svg_path: str, color: str, size: int) -> QPixmap:
     painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_DestinationIn)
     painter.drawPixmap(0, 0, source)
     painter.end()
+    result.setDevicePixelRatio(dpr)
 
     return result
+
+
+class _SidebarNavButton(QToolButton):
+    """Sidebar hit target with a vector hover/selected surface."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self._hovered = False
+        self.setAttribute(Qt.WidgetAttribute.WA_Hover, True)
+
+    def enterEvent(self, event) -> None:
+        self._hovered = True
+        self.update()
+        super().enterEvent(event)
+
+    def leaveEvent(self, event) -> None:
+        self._hovered = False
+        self.update()
+        super().leaveEvent(event)
+
+    def paintEvent(self, _event) -> None:
+        palette = get_palette()
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        rect = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
+        if self.isChecked():
+            fill = QColor(palette["accent"])
+            fill.setAlpha(42)
+        elif self._hovered:
+            fill = QColor(palette["btn_hover"])
+        else:
+            fill = QColor(Qt.GlobalColor.transparent)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(fill)
+        painter.drawRoundedRect(rect, 10, 10)
+        painter.end()
 
 
 # Состав боковой панели в одном месте — удобно добавлять и убирать пункты.
@@ -104,10 +159,10 @@ class Sidebar(QFrame):
 
     current_changed = Signal(str)
 
-    BUTTON_WIDTH = 110
-    BUTTON_HEIGHT = 86
-    ICON_FONT_PX = 28
-    LABEL_FONT_PX = 11
+    BUTTON_WIDTH = 208
+    BUTTON_HEIGHT = 44
+    ICON_FONT_PX = 24
+    LABEL_FONT_PX = 13
 
     def __init__(
         self,
@@ -116,7 +171,7 @@ class Sidebar(QFrame):
     ) -> None:
         super().__init__(parent)
         self.setObjectName("sidebar")
-        self.setFixedWidth(self.BUTTON_WIDTH + 8)
+        self.setFixedWidth(self.BUTTON_WIDTH + 16)
 
         self._buttons: dict[str, QToolButton] = {}
         self._sections: dict[str, SidebarSection] = {section.section_id: section for section in sections}
@@ -126,7 +181,7 @@ class Sidebar(QFrame):
         self._group.idToggled.connect(self._on_toggled)
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(4, 8, 4, 8)
+        layout.setContentsMargins(8, 12, 8, 12)
         layout.setSpacing(4)
 
         # Делим секции на основные (сверху) и «нижние» (account и т.п.), чтобы
@@ -153,7 +208,7 @@ class Sidebar(QFrame):
     def _add_section(
         self, section: SidebarSection, button_id: int, layout: QVBoxLayout
     ) -> None:
-        btn = QToolButton(self)
+        btn = _SidebarNavButton(self)
         btn.setCheckable(True)
         btn.setAutoRaise(True)
         btn.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -164,19 +219,22 @@ class Sidebar(QFrame):
         # Иконка и подпись — отдельные QLabel внутри кнопки, иначе у
         # QToolButton.text() оба «этажа» делят один font-size и эмодзи
         # выходит слишком мелким.
-        inner = QVBoxLayout(btn)
-        inner.setContentsMargins(0, 6, 0, 6)
-        inner.setSpacing(2)
+        inner = QHBoxLayout(btn)
+        inner.setContentsMargins(12, 0, 12, 0)
+        inner.setSpacing(12)
 
         icon_label = QLabel(btn)
         icon_label.setObjectName("sidebar_icon")
         icon_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         icon_label.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        icon_label.setFixedSize(28, 28)
 
         if section.icon_path:
             try:
                 color = get_palette()["text"]
-                pixmap = _render_svg_icon(section.icon_path, color, self.ICON_FONT_PX)
+                pixmap = _render_svg_icon(
+                    section.icon_path, color, self.ICON_FONT_PX, self.devicePixelRatioF()
+                )
                 icon_label.setPixmap(pixmap)
             except Exception:
                 icon_label.setText(section.icon)
@@ -185,13 +243,13 @@ class Sidebar(QFrame):
 
         text_label = QLabel(t(section.label), btn)
         text_label.setObjectName("sidebar_label")
-        text_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        text_label.setAlignment(Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft)
         text_label.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
-        text_label.setFixedHeight(24)
+        text_label.setFixedHeight(28)
         text_label.setWordWrap(False)
 
-        inner.addWidget(icon_label)
-        inner.addWidget(text_label)
+        inner.addWidget(icon_label, 0, Qt.AlignmentFlag.AlignVCenter)
+        inner.addWidget(text_label, 1)
 
         self._buttons[section.section_id] = btn
         self._icon_labels[section.section_id] = icon_label
@@ -204,7 +262,9 @@ class Sidebar(QFrame):
             section = self._sections.get(section_id)
             if section and section.icon_path:
                 try:
-                    icon_label.setPixmap(_render_svg_icon(section.icon_path, p["text"], self.ICON_FONT_PX))
+                    icon_label.setPixmap(_render_svg_icon(
+                        section.icon_path, p["text"], self.ICON_FONT_PX, self.devicePixelRatioF()
+                    ))
                 except Exception:
                     icon_label.setText(section.icon)
         self.setStyleSheet(
@@ -216,20 +276,20 @@ class Sidebar(QFrame):
             QToolButton {{
                 background: transparent;
                 border: 1px solid transparent;
-                border-radius: 18px;
+                border-radius: 10px;
                 padding: 0;
             }}
             QToolButton:hover {{
-                background: {p["surface_alt"]};
-                border-color: {p["border_default"]};
+                background: {p["btn_hover"]};
+                border-color: transparent;
             }}
             QToolButton:checked {{
                 background: {p["accent_soft"]};
-                border-color: {p["accent"]};
+                border-color: transparent;
             }}
             QToolButton:checked:hover {{
                 background: {p["accent_soft"]};
-                border-color: {p["accent_hover"]};
+                border-color: transparent;
             }}
             QLabel#sidebar_icon {{
                 color: {p["text"]};

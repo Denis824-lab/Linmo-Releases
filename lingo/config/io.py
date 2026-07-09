@@ -25,6 +25,8 @@ _EXPORT_KEYS = [
     "bg_image",
     "onboarding_done",
     "font_size",
+    "mascot_enabled",
+    "mascot_position",
 ]
 
 

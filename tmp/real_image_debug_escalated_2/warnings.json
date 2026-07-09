@@ -1,8 +1,0 @@
-[
-  "Windows OCR returned no text",
-  "Tesseract returned no text",
-  "Использован резервный сплошной OCR без точной разметки блоков",
-  "source_text_leak: region 1: should have arrived at",
-  "source_text_leak: region 2: a chicken done up some way with red pepper",
-  "source_text_leak: region 3: find that the district he named is in the extreme east of the"
-]

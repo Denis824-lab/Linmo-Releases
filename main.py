@@ -27,8 +27,9 @@ else:
 
 
 def _load_app_icon() -> QIcon | None:
+    assets_dir = os.path.join(APP_DIR, "assets")
     for name in ("icon.ico", "icon.png"):
-        path = os.path.join(APP_DIR, name)
+        path = os.path.join(assets_dir, name)
         if os.path.exists(path):
             return QIcon(path)
     return None

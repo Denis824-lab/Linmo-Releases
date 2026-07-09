@@ -38,6 +38,8 @@ from lingo.translator_window import (
 
 from lingo.i18n import t, set_language, current_language
 from lingo.ui.theme import get_palette
+from lingo.ui.widgets import AppComboBox, AppSpinBox
+from lingo.ui.widgets import ToggleSwitch
 
 _TAB_PADDING = 16
 
@@ -91,7 +93,7 @@ class SettingsPage(QWidget):
         layout.setContentsMargins(_TAB_PADDING, _TAB_PADDING, _TAB_PADDING, _TAB_PADDING)
 
         layout.addWidget(QLabel(t("settings.general_language")))
-        self.lang_combo = QComboBox()
+        self.lang_combo = AppComboBox()
         self.lang_combo.addItem(t("settings.language_ru"), "ru")
         self.lang_combo.addItem(t("settings.language_en"), "en")
         self.lang_combo.addItem(t("settings.language_auto"), "auto")
@@ -189,7 +191,7 @@ class SettingsPage(QWidget):
         layout.addSpacing(8)
         layout.addWidget(QLabel(t("settings.appearance_font_size")))
         font_row = QHBoxLayout()
-        self.font_spin = QSpinBox()
+        self.font_spin = AppSpinBox()
         self.font_spin.setRange(8, 28)
         self.font_spin.setValue(int(self._translator._font_size))
         self.font_spin.setSuffix(" pt")
@@ -201,7 +203,7 @@ class SettingsPage(QWidget):
         layout.addSpacing(8)
         layout.addWidget(QLabel(t("settings.appearance_theme")))
         theme_row = QHBoxLayout()
-        self.theme_combo = QComboBox()
+        self.theme_combo = AppComboBox()
         self.theme_combo.addItem(t("settings.theme_dark"), "dark")
         self.theme_combo.addItem(t("settings.theme_light"), "light")
         self.theme_combo.addItem(t("settings.theme_system"), "system")
@@ -215,6 +217,13 @@ class SettingsPage(QWidget):
         theme_row.addWidget(self.theme_combo)
         theme_row.addStretch(1)
         layout.addLayout(theme_row)
+
+        layout.addSpacing(8)
+        self.mascot_toggle = ToggleSwitch(t("settings.appearance_mascot"))
+        settings = QSettings("Lingo", "Lingo")
+        self.mascot_toggle.setChecked(settings.value("mascot_enabled", True, type=bool))
+        self.mascot_toggle.toggled.connect(self._on_mascot_toggled)
+        layout.addWidget(self.mascot_toggle)
 
         layout.addStretch(1)
         return page
@@ -305,6 +314,15 @@ class SettingsPage(QWidget):
         main = self.window()
         if isinstance(main, MainWindow):
             main.set_theme_mode(mode)
+
+    def _on_mascot_toggled(self, enabled: bool) -> None:
+        from lingo.ui.main_window import MainWindow
+
+        main = self.window()
+        if isinstance(main, MainWindow):
+            main.set_mascot_enabled(enabled)
+        else:
+            QSettings("Lingo", "Lingo").setValue("mascot_enabled", enabled)
 
     def _on_language_changed(self) -> None:
         lang = self.lang_combo.currentData()

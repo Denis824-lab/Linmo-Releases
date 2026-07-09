@@ -8,12 +8,13 @@ from __future__ import annotations
 import threading
 
 from PySide6.QtCore import Qt, QTimer, Signal
-from PySide6.QtGui import QGuiApplication
+from PySide6.QtGui import QCursor, QGuiApplication
 from PySide6.QtWidgets import QApplication, QFrame, QHBoxLayout, QLabel, QPushButton, QVBoxLayout
 
 from lingo.core.translate_providers import DEFAULT_PROVIDER
 from lingo.i18n import t
 from lingo.ui.theme import get_palette
+from lingo.ui.widgets import AppButton
 
 
 class QuickTranslatePopup(QFrame):
@@ -41,19 +42,15 @@ class QuickTranslatePopup(QFrame):
         outer.addWidget(self.card)
 
         card_layout = QVBoxLayout(self.card)
-        card_layout.setContentsMargins(16, 10, 12, 12)
-        card_layout.setSpacing(4)
+        card_layout.setContentsMargins(20, 16, 16, 16)
+        card_layout.setSpacing(8)
 
         header = QHBoxLayout()
         self.title = QLabel("Перевод")
-        self.title.setStyleSheet("color: #9aa0aa; font-size: 11px; background: transparent;")
-        close_btn = QPushButton("\u2715")
-        close_btn.setFixedSize(22, 22)
-        close_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        close_btn.setStyleSheet(
-            "QPushButton { color: #cfd3da; background: transparent; border: none;"
-            " font-size: 14px; } QPushButton:hover { color: #ff6b6b; }"
-        )
+        self.title.setObjectName("qt_title")
+        close_btn = AppButton("\u2715", "danger")
+        close_btn.setObjectName("qt_close")
+        close_btn.setFixedSize(28, 28)
         close_btn.clicked.connect(self._close)
         header.addWidget(self.title)
         header.addStretch(1)
@@ -62,18 +59,16 @@ class QuickTranslatePopup(QFrame):
 
         self.original_label = QLabel("")
         self.original_label.setWordWrap(True)
-        self.original_label.setStyleSheet("color: #9aa0aa; font-size: 13px; background: transparent;")
+        self.original_label.setObjectName("qt_original")
         card_layout.addWidget(self.original_label)
 
         self.translated_label = QLabel("")
         self.translated_label.setWordWrap(True)
-        self.translated_label.setStyleSheet(
-            "color: #ffffff; font-size: 18px; font-weight: 600; background: transparent;"
-        )
+        self.translated_label.setObjectName("qt_translated")
         card_layout.addWidget(self.translated_label)
 
         self.status_label = QLabel("")
-        self.status_label.setStyleSheet("color: #666; font-size: 11px; background: transparent;")
+        self.status_label.setObjectName("qt_status")
         card_layout.addWidget(self.status_label)
 
         self.resize(420, 120)
@@ -87,14 +82,20 @@ class QuickTranslatePopup(QFrame):
 
     def _apply_style(self) -> None:
         p = get_palette()
-        self.card.setStyleSheet(
-            f"#qt_card {{ background: rgba(30,30,35,230); border-radius: 12px; }}"
-        )
+        self.setStyleSheet(f"""
+            QFrame#qt_card {{ background: {p["surface_elevated"]}; border: 1px solid {p["border_default"]}; border-radius: 16px; }}
+            QLabel#qt_title, QLabel#qt_status {{ color: {p["muted_text"]}; font-size: 11px; }}
+            QLabel#qt_original {{ color: {p["muted"]}; font-size: 13px; }}
+            QLabel#qt_translated {{ color: {p["text"]}; font-size: 18px; font-weight: 700; }}
+            QPushButton#qt_close {{ min-height: 0; padding: 0; color: {p["muted"]}; }}
+            QPushButton#qt_close:hover {{ color: {p["danger"]}; background: rgba(224,72,72,0.12); }}
+        """)
 
     def _move_to_cursor(self) -> None:
         screen = QGuiApplication.primaryScreen().availableGeometry()
-        x = min(QGuiApplication.globalCursorPosition().x() + 20, screen.right() - self.width() - 10)
-        y = min(QGuiApplication.globalCursorPosition().y() + 20, screen.bottom() - self.height() - 10)
+        cursor = QCursor.pos()
+        x = min(cursor.x() + 20, screen.right() - self.width() - 10)
+        y = min(cursor.y() + 20, screen.bottom() - self.height() - 10)
         self.move(x, y)
 
     def show_with_text(self, original: str) -> None:

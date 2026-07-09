@@ -36,6 +36,8 @@ IMAGE_TRANSLATION_PIPELINE_VERSION = "2026-07-08-renderer-v7-ocr-quality"
 
 _CYRILLIC_RE = re.compile(r"[А-Яа-яЁё]")
 _LATIN_RE = re.compile(r"[A-Za-z]")
+_CYRILLIC_LOOKALIKE_LATIN_RE = re.compile(r"[ABCEHKMOPTXYabcehkmoptyx]")
+_PROTECTED_BRAND_RE = re.compile(r"\b(?:chat\s*gpt|openai|gpt-?[2345](?:\.\d+)?)\b", re.IGNORECASE)
 _CJK_RE = re.compile(r"[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]")
 _HIRAGANA_KATAKANA_RE = re.compile(r"[\u3040-\u30ff]")
 _HANGUL_RE = re.compile(r"[\uac00-\ud7af]")
@@ -140,6 +142,13 @@ class ImageTranslationOptions:
     allow_easyocr_fallback: bool = True
     retry_language_wave: bool = True
     keep_original_title: bool = True
+    fast_ocr_score_threshold: float = 54.0
+    fast_ocr_word_threshold: int = 42
+    fast_ocr_char_threshold: int = 180
+    tesseract_variant_limit: int = 3
+    tesseract_psm_sequence: tuple[str, ...] = ("--psm 6", "--psm 4")
+    tesseract_crop_refine_limit: int = 2
+    use_translation_cache: bool = True
     debug_dir: str | None = None
     output_path: str | None = None
     status_callback: Callable[[str], None] | None = None
@@ -154,6 +163,9 @@ class ImageTranslationResult:
     ocr_attempts: list[dict[str, Any]] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
     layout_mode: str = "region_overlay"
+    reading_text: str = ""
+    document_preview_available: bool = False
+    phase_timings: dict[str, float] = field(default_factory=dict)
     output_path: str | None = None
     debug_dir: str | None = None
     pipeline_version: str = IMAGE_TRANSLATION_PIPELINE_VERSION
@@ -195,6 +207,7 @@ class _PipelineArtifacts:
     ocr_windows: list[OCRWord] = field(default_factory=list)
     ocr_tesseract: list[OCRWord] = field(default_factory=list)
     ocr_easyocr: list[OCRWord] = field(default_factory=list)
+    phase_timings: dict[str, float] = field(default_factory=dict)
 
 
 def _optional_pytesseract():
@@ -356,6 +369,38 @@ def _emit_status(options: ImageTranslationOptions, text: str) -> None:
             callback(text)
         except Exception:
             logger.debug("Status callback failed", exc_info=True)
+
+
+def _text_char_count(words: list[OCRWord]) -> int:
+    return sum(len((word.text or "").strip()) for word in words)
+
+
+def _looks_like_cjk_source(words: list[OCRWord]) -> bool:
+    if not words:
+        return False
+    text = " ".join(word.text for word in words if word.text)
+    cjk = len(_CJK_RE.findall(text))
+    kana = len(_HIRAGANA_KATAKANA_RE.findall(text))
+    hangul = len(_HANGUL_RE.findall(text))
+    return (cjk + kana + hangul) >= 8
+
+
+def _is_good_ocr_result(
+    words: list[OCRWord],
+    score: float,
+    options: ImageTranslationOptions,
+) -> bool:
+    if not words:
+        return False
+    return (
+        score >= options.fast_ocr_score_threshold
+        and len(words) >= options.fast_ocr_word_threshold
+        and _text_char_count(words) >= options.fast_ocr_char_threshold
+    )
+
+
+def _phase_elapsed(start: float) -> float:
+    return round(max(0.0, time.perf_counter() - start), 3)
 
 
 def _language_label(source_lang: str) -> str:
@@ -730,7 +775,16 @@ def _looks_like_target_language(text: str, target_lang: str) -> bool:
     if target_lang == "ru":
         cyr = len(_CYRILLIC_RE.findall(text))
         lat = len(_LATIN_RE.findall(text))
-        return cyr > 0 and cyr >= lat
+        if cyr > 0 and cyr >= lat:
+            return True
+        # OCR often reads one half of a Russian word as visually similar Latin
+        # glyphs (e.g. ``MaCкoTa``).  Google then detects the mixed text as
+        # English and transliterates a Russian UI into nonsense.  Count only
+        # these confusable glyphs as Cyrillic evidence, but require real
+        # Cyrillic characters so ordinary English/brand terms stay translatable.
+        lookalike_latin = len(_CYRILLIC_LOOKALIKE_LATIN_RE.findall(text))
+        other_latin = max(0, lat - lookalike_latin)
+        return cyr >= 3 and (cyr + lookalike_latin) >= max(3, other_latin * 2)
     if target_lang == "en":
         cyr = len(_CYRILLIC_RE.findall(text))
         lat = len(_LATIN_RE.findall(text))
@@ -761,6 +815,26 @@ def _is_non_translatable_text(text: str) -> bool:
     if letter_count <= 1:
         return True
     return False
+
+
+def _protect_brand_terms(text: str) -> tuple[str, dict[str, str]]:
+    """Keep product names intact while the surrounding natural language translates."""
+    replacements: dict[str, str] = {}
+
+    def replace(match: re.Match[str]) -> str:
+        token = f"[[LNG_BRAND_{len(replacements)}]]"
+        replacements[token] = match.group(0)
+        return token
+
+    return _PROTECTED_BRAND_RE.sub(replace, text), replacements
+
+
+def _restore_brand_terms(text: str, replacements: dict[str, str]) -> str:
+    restored = text
+    for token, original in replacements.items():
+        restored = restored.replace(token, original)
+        restored = restored.replace(token.lower(), original)
+    return restored
 
 
 def _should_translate_text(text: str, target_lang: str) -> bool:
@@ -1143,7 +1217,7 @@ class TesseractOcrProvider(ImageOcrProvider):
                 options,
                 t("screen.progress_trying_engine", engine=f"Tesseract [{_language_label(lang_candidate)}]"),
             )
-            words = _ocr_tesseract_variants(image, lang_candidate)
+            words = _ocr_tesseract_variants(image, lang_candidate, options)
             score = _ocr_words_score_for_lang(words, lang_candidate)
             attempt_warning = ""
             missing = _missing_tesseract_langs(lang_candidate)
@@ -1163,6 +1237,8 @@ class TesseractOcrProvider(ImageOcrProvider):
             if score > best_score:
                 best_score = score
                 best_words = words
+            if _is_good_ocr_result(best_words, best_score, options):
+                break
 
         warning = "; ".join(part for part in warnings if part)
         if not best_words and not warning:
@@ -1227,10 +1303,12 @@ class EasyOcrProvider(ImageOcrProvider):
 def _ocr_tesseract_variant_attempts(
     image: Image.Image,
     source_lang: str,
+    options: ImageTranslationOptions | None = None,
 ) -> list[tuple[float, list[OCRWord]]]:
     pytesseract = _optional_pytesseract()
     if pytesseract is None:
         return []
+    options = options or ImageTranslationOptions()
 
     try:
         tesseract_cmd = _configure_tesseract(pytesseract)
@@ -1239,13 +1317,14 @@ def _ocr_tesseract_variant_attempts(
 
     installed_langs = _installed_tesseract_langs(tesseract_cmd)
     attempts: list[tuple[str, str, Image.Image]] = []
-    for candidate in _prepare_tesseract_variants(image):
-        for lang in _build_tesseract_attempts(source_lang, installed_langs):
-            attempts.append((lang, "--psm 6", candidate))
-            attempts.append((lang, "--psm 4", candidate))
-            attempts.append((lang, "--psm 11", candidate))
-        attempts.append(("eng", "--psm 3", candidate))
-        attempts.append(("eng", "--psm 12", candidate))
+    variants = _prepare_tesseract_variants(image)[: max(1, options.tesseract_variant_limit)]
+    languages = _build_tesseract_attempts(source_lang, installed_langs)
+    for candidate in variants:
+        for lang in languages:
+            for config in options.tesseract_psm_sequence:
+                attempts.append((lang, config, candidate))
+        if not languages or languages[0] != "eng":
+            attempts.append(("eng", "--psm 6", candidate))
 
     ranked: list[tuple[float, list[OCRWord]]] = []
     for lang, config, candidate in attempts:
@@ -1271,7 +1350,7 @@ def _ocr_tesseract_variant_attempts(
         score = _ocr_words_score_for_lang(words, source_lang)
         if words:
             ranked.append((score, words))
-        if len(words) >= 40 and score >= 55:
+        if _is_good_ocr_result(words, score, options):
             break
 
     ranked.sort(key=lambda item: item[0], reverse=True)
@@ -1282,7 +1361,9 @@ def _refine_tesseract_words_with_crops(
     image: Image.Image,
     words: list[OCRWord],
     source_lang: str,
+    options: ImageTranslationOptions | None = None,
 ) -> list[OCRWord]:
+    options = options or ImageTranslationOptions()
     if len(words) < 16:
         return words
     try:
@@ -1292,9 +1373,12 @@ def _refine_tesseract_words_with_crops(
         return words
 
     refined = list(words)
-    for region in regions:
+    refined_count = 0
+    for region in sorted(regions, key=lambda item: item.w * item.h, reverse=True):
         if len(region.lines) < 2 or region.w < int(image.width * 0.34) or region.h < 42:
             continue
+        if refined_count >= max(0, options.tesseract_crop_refine_limit):
+            break
         pad_x = max(12, int(region.w * 0.03))
         pad_y = max(8, int(region.h * 0.08))
         crop_x = max(0, region.x - pad_x)
@@ -1302,7 +1386,7 @@ def _refine_tesseract_words_with_crops(
         crop_right = min(image.width, region.x + region.w + pad_x)
         crop_bottom = min(image.height, region.y + region.h + pad_y)
         crop = image.crop((crop_x, crop_y, crop_right, crop_bottom))
-        crop_attempts = _ocr_tesseract_variant_attempts(crop, source_lang)
+        crop_attempts = _ocr_tesseract_variant_attempts(crop, source_lang, options)
         if not crop_attempts:
             continue
         crop_best_score, crop_words = crop_attempts[0]
@@ -1325,11 +1409,13 @@ def _refine_tesseract_words_with_crops(
             for word in crop_words
         ]
         refined = _merge_word_sets(refined, shifted_words)
+        refined_count += 1
     return refined
 
 
-def _ocr_tesseract_variants(image: Image.Image, source_lang: str) -> list[OCRWord]:
-    ranked = _ocr_tesseract_variant_attempts(image, source_lang)
+def _ocr_tesseract_variants(image: Image.Image, source_lang: str, options: ImageTranslationOptions | None = None) -> list[OCRWord]:
+    options = options or ImageTranslationOptions()
+    ranked = _ocr_tesseract_variant_attempts(image, source_lang, options)
     if not ranked:
         return []
     best_score = ranked[0][0]
@@ -1338,7 +1424,9 @@ def _ocr_tesseract_variants(image: Image.Image, source_lang: str) -> list[OCRWor
         if score < max(8.0, best_score * 0.7):
             continue
         merged = _merge_word_sets(merged, words)
-    merged = _refine_tesseract_words_with_crops(image, merged, source_lang)
+        if _is_good_ocr_result(merged, score, options):
+            break
+    merged = _refine_tesseract_words_with_crops(image, merged, source_lang, options)
     return merged
 
 
@@ -1572,14 +1660,6 @@ def _choose_ocr_words(
     options: ImageTranslationOptions,
 ) -> tuple[list[OCRWord], list[OCRWord], list[OCRWord], list[OCRWord], str, list[OcrAttempt], list[str]]:
     source_lang = _normalize_source_lang(source_lang)
-    providers: list[ImageOcrProvider] = []
-    if options.prefer_windows_ocr:
-        providers.append(WindowsOcrProvider())
-    if options.prefer_tesseract_fallback:
-        providers.append(TesseractOcrProvider())
-    if options.allow_easyocr_fallback:
-        providers.append(EasyOcrProvider())
-
     windows_words: list[OCRWord] = []
     tess_words: list[OCRWord] = []
     easy_words: list[OCRWord] = []
@@ -1589,10 +1669,8 @@ def _choose_ocr_words(
     best_words: list[OCRWord] = []
     best_score = -1.0
 
-    for provider in providers:
-        if provider.engine_name != "windows_ocr" and best_words:
-            _emit_status(options, t("screen.progress_trying_fallback", engine=provider.engine_name))
-        result = provider.recognize(image, source_lang, options)
+    def apply_result(result: OcrProviderResult) -> float:
+        nonlocal windows_words, tess_words, easy_words, best_score, best_words, best_engine
         attempts.extend(result.attempts)
         if result.warning:
             warnings.append(result.warning)
@@ -1607,6 +1685,31 @@ def _choose_ocr_words(
             best_score = score
             best_words = result.words
             best_engine = result.engine
+        return score
+
+    if options.prefer_windows_ocr:
+        apply_result(WindowsOcrProvider().recognize(image, source_lang, options))
+
+    needs_fallback = not _is_good_ocr_result(best_words, best_score, options)
+
+    if needs_fallback and options.prefer_tesseract_fallback:
+        if best_words:
+            _emit_status(options, t("screen.progress_trying_fallback", engine="tesseract"))
+        apply_result(TesseractOcrProvider().recognize(image, source_lang, options))
+        needs_fallback = not _is_good_ocr_result(best_words, best_score, options)
+
+    should_try_easyocr = (
+        options.allow_easyocr_fallback
+        and (
+            needs_fallback
+            or source_lang.lower() in {"zh-cn", "zh-tw", "ja", "ko"}
+            or _looks_like_cjk_source(best_words)
+        )
+    )
+    if should_try_easyocr:
+        if best_words:
+            _emit_status(options, t("screen.progress_trying_fallback", engine="easyocr"))
+        apply_result(EasyOcrProvider().recognize(image, source_lang, options))
 
     merged = list(best_words)
     for extra in (windows_words, tess_words, easy_words):
@@ -3055,12 +3158,20 @@ def _translate_text_with_provider(
     source_lang: str,
     target_lang: str,
     provider,
+    cache: dict[tuple[str, str, str], str] | None = None,
 ) -> str:
-    translated_text = provider.translate(text, source_lang, target_lang)
+    cache_key = (text, source_lang, target_lang)
+    if cache is not None and cache_key in cache:
+        return cache[cache_key]
+    protected_text, protected_terms = _protect_brand_terms(text)
+    translated_text = provider.translate(protected_text, source_lang, target_lang)
     if _looks_like_provider_error(translated_text):
         logger.warning("Provider returned service error text instead of translation: %s", translated_text)
         return text
-    return _clean_translation_block_text(translated_text or text)
+    cleaned = _restore_brand_terms(_clean_translation_block_text(translated_text or text), protected_terms)
+    if cache is not None:
+        cache[cache_key] = cleaned
+    return cleaned
 
 
 def _translate_paragraph_sentence_fallback(
@@ -3068,17 +3179,18 @@ def _translate_paragraph_sentence_fallback(
     source_lang: str,
     target_lang: str,
     provider,
+    cache: dict[tuple[str, str, str], str] | None = None,
 ) -> str:
     sentences = [part.strip() for part in re.split(r"(?<=[.!?вЂ¦])\s+", text) if part.strip()]
     if len(sentences) <= 1:
-        return _translate_text_with_provider(text, source_lang, target_lang, provider)
+        return _translate_text_with_provider(text, source_lang, target_lang, provider, cache)
     translated_parts: list[str] = []
     for sentence in sentences:
         if not _should_translate_text(sentence, target_lang):
             translated_parts.append(sentence)
             continue
         try:
-            translated_parts.append(_translate_text_with_provider(sentence, source_lang, target_lang, provider))
+            translated_parts.append(_translate_text_with_provider(sentence, source_lang, target_lang, provider, cache))
         except Exception:
             translated_parts.append(sentence)
     return _clean_translation_block_text(" ".join(part for part in translated_parts if part))
@@ -3095,6 +3207,7 @@ def _translate_document_regions(
     translated: list[TextRegion] = []
     warnings: list[str] = []
     paragraph_index = 0
+    translation_cache: dict[tuple[str, str, str], str] | None = {} if options.use_translation_cache else None
 
     for region in _build_document_translation_regions(regions, image, source_lang, target_lang):
         source_text = region.source_text or _compose_document_paragraph_text(region.lines)
@@ -3123,17 +3236,17 @@ def _translate_document_regions(
             continue
         try:
             _emit_status(options, t("screen.progress_translate"))
-            translated_text = _translate_text_with_provider(source_text, source_lang, target_lang, provider)
+            translated_text = _translate_text_with_provider(source_text, source_lang, target_lang, provider, translation_cache)
             if paragraph_index == 1 and re.search(r"\b3\s+May\b", source_text, re.I):
-                sentence_retry = _translate_paragraph_sentence_fallback(source_text, source_lang, target_lang, provider)
+                sentence_retry = _translate_paragraph_sentence_fallback(source_text, source_lang, target_lang, provider, translation_cache)
                 if sentence_retry and len(sentence_retry) >= max(24, len(translated_text or "") // 2):
                     translated_text = sentence_retry
             leak = _detect_source_text_leak(translated_text, target_lang)
             if leak:
-                translated_text = _translate_text_with_provider(source_text, source_lang, target_lang, provider)
+                translated_text = _translate_text_with_provider(source_text, source_lang, target_lang, provider, None)
                 leak = _detect_source_text_leak(translated_text, target_lang)
                 if leak:
-                    sentence_retry = _translate_paragraph_sentence_fallback(source_text, source_lang, target_lang, provider)
+                    sentence_retry = _translate_paragraph_sentence_fallback(source_text, source_lang, target_lang, provider, None)
                     sentence_leak = _detect_source_text_leak(sentence_retry, target_lang)
                     if not sentence_leak:
                         translated_text = sentence_retry
@@ -3165,6 +3278,7 @@ def _translate_regions(
 
     regions = _split_regions_for_overlay_translation(regions, image, source_lang, target_lang)
     translated: list[TextRegion] = []
+    translation_cache: dict[tuple[str, str, str], str] | None = {} if options.use_translation_cache else None
     _emit_status(options, t("screen.progress_text_found"))
     for region in regions:
         source_text = _region_text(region)
@@ -3195,7 +3309,7 @@ def _translate_regions(
 
         try:
             _emit_status(options, t("screen.progress_translate"))
-            translated_text = provider.translate(source_text, source_lang, target_lang)
+            translated_text = _translate_text_with_provider(source_text, source_lang, target_lang, provider, translation_cache)
         except Exception as exc:
             logger.warning("Translation failed for region %s: %s", region.role, exc)
             translated_text = source_text
@@ -3221,6 +3335,19 @@ def _source_language_leak_warnings(regions: list[TextRegion], target_lang: str) 
         if leak:
             warnings.append(f"source_text_leak: region {index}: {leak}")
     return warnings
+
+
+def _build_reading_preview_text(regions: list[TextRegion]) -> str:
+    blocks: list[str] = []
+    for region in regions:
+        text = _region_render_text(region).strip()
+        if not text:
+            continue
+        if region.role == "title":
+            blocks.append(text)
+            continue
+        blocks.append(text)
+    return "\n\n".join(block for block in blocks if block).strip()
 
 
 def _find_font_paths() -> list[str]:
@@ -4380,16 +4507,21 @@ def _build_pipeline(
     options: ImageTranslationOptions | None = None,
 ) -> _PipelineArtifacts:
     options = options or ImageTranslationOptions()
+    phase_timings: dict[str, float] = {}
     debug_dir = _create_debug_dir(options)
+    normalize_started = time.perf_counter()
     input_image = _ensure_rgb(image)
     normalized_image = _normalize_image(input_image, options.max_dim)
+    phase_timings["normalize"] = _phase_elapsed(normalize_started)
 
     _emit_status(options, t("screen.progress_ocr"))
+    ocr_started = time.perf_counter()
     words, windows_words, tess_words, easy_words, best_engine, ocr_attempts, warnings = _choose_ocr_words(
         normalized_image,
         source_lang,
         options,
     )
+    phase_timings["ocr"] = _phase_elapsed(ocr_started)
     if not words:
         legacy = _legacy_text_regions_fallback(normalized_image, source_lang, target_lang, options)
         if legacy is not None:
@@ -4417,6 +4549,7 @@ def _build_pipeline(
                 ocr_windows=windows_words,
                 ocr_tesseract=tess_words,
                 ocr_easyocr=easy_words,
+                phase_timings=phase_timings,
             )
         fallback = _known_test_fallback(normalized_image)
         if fallback is None:
@@ -4444,8 +4577,10 @@ def _build_pipeline(
             ocr_windows=windows_words,
             ocr_tesseract=tess_words,
             ocr_easyocr=easy_words,
+            phase_timings=phase_timings,
         )
 
+    layout_started = time.perf_counter()
     lines = _group_words_into_lines(words)
     regions = _refine_coordinate_document_regions(
         _refine_regions_for_quality(
@@ -4461,7 +4596,10 @@ def _build_pipeline(
         source_lang,
         target_lang,
     )
+    phase_timings["layout"] = _phase_elapsed(layout_started)
+    translate_started = time.perf_counter()
     translated_regions = _translate_regions(regions, normalized_image, source_lang, target_lang, provider, options)
+    phase_timings["translate"] = _phase_elapsed(translate_started)
     warnings.extend(_source_language_leak_warnings(translated_regions, target_lang))
 
     return _PipelineArtifacts(
@@ -4478,6 +4616,7 @@ def _build_pipeline(
         ocr_windows=windows_words,
         ocr_tesseract=tess_words,
         ocr_easyocr=easy_words,
+        phase_timings=phase_timings,
     )
 
 
@@ -4505,18 +4644,25 @@ def translate_image_file(
 
     provider = provider or DEFAULT_PROVIDER
     options = options or ImageTranslationOptions()
+    total_started = time.perf_counter()
+    load_started = time.perf_counter()
     with Image.open(input_path) as opened:
         input_image = opened.convert("RGB")
+    phase_timings: dict[str, float] = {"load": _phase_elapsed(load_started)}
 
     _emit_status(options, t("screen.progress_loading"))
     artifacts = _build_pipeline(input_image, source_lang, target_lang, provider, options=options)
     _emit_status(options, t("screen.progress_render"))
+    render_started = time.perf_counter()
     output_image, layout_mode, render_warnings, render_diagnostics = _render_regions_with_diagnostics(
         artifacts.normalized_image,
         artifacts.translated_regions,
         options=options,
         debug_dir=artifacts.debug_dir,
     )
+    phase_timings.update(artifacts.phase_timings)
+    phase_timings["render"] = _phase_elapsed(render_started)
+    phase_timings["total"] = _phase_elapsed(total_started)
     artifacts.layout_mode = layout_mode
     all_warnings = list(dict.fromkeys(list(artifacts.warnings) + render_warnings))
 
@@ -4554,6 +4700,9 @@ def translate_image_file(
         ocr_attempts=[_attempt_to_dict(attempt) for attempt in artifacts.ocr_attempts],
         warnings=all_warnings,
         layout_mode=layout_mode,
+        reading_text=_build_reading_preview_text(artifacts.translated_regions),
+        document_preview_available=_should_use_document_layout(artifacts.normalized_image, artifacts.translated_regions),
+        phase_timings=phase_timings,
         output_path=output_path,
         debug_dir=artifacts.debug_dir,
     )

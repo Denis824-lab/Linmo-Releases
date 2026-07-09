@@ -1,9 +1,0 @@
-[
-  "Windows OCR returned no text",
-  "Tesseract returned no text",
-  "EasyOCR returned no text",
-  "Использован резервный сплошной OCR без точной разметки блоков",
-  "source_text_leak: region 1: 3 May",
-  "source_text_leak: region 2: We left in pretty good time",
-  "source_text_leak: region 3: Bistritz"
-]

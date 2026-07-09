@@ -28,6 +28,7 @@ echo [3/3] Сборка EXE...
     --name "Lingo" ^
     %ICON% ^
     --collect-all keyboard ^
+    --add-data "%~dp0assets;assets" ^
     --distpath "%~dp0dist" ^
     --workpath "%~dp0build" ^
     "%~dp0main.py"

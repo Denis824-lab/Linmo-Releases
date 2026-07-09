@@ -47,6 +47,8 @@ from PySide6.QtCore import (
 from lingo.core.logging import get_logger
 from lingo.core.network import NetworkMonitor
 from lingo.i18n import t
+from lingo.ui.theme import get_palette
+from lingo.ui.widgets import AppButton, AppComboBox, ToggleSwitch
 from PySide6.QtGui import (
     QAction,
     QColor,
@@ -62,7 +64,6 @@ from PySide6.QtGui import (
 from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
 from PySide6.QtWidgets import (
     QApplication,
-    QCheckBox,
     QComboBox,
     QDialog,
     QDialogButtonBox,
@@ -1078,6 +1079,7 @@ class TranslatorWindow(QMainWindow):
     activity_changed = Signal(bool)
     status_text_changed = Signal(str)
     subtitle_mode_changed = Signal(str)
+    mascot_state_requested = Signal(str)
 
     def __init__(self):
         super().__init__()
@@ -1185,19 +1187,19 @@ class TranslatorWindow(QMainWindow):
         controls.setHorizontalSpacing(10)
         controls.setVerticalSpacing(8)
 
-        self.source_lang = QComboBox()
+        self.source_lang = AppComboBox()
         self.source_lang.addItem(core.AUTO_LABEL, core.AUTO_CODE)
         for name, code in core.LANGUAGES.items():
             self.source_lang.addItem(name, code)
 
-        self.target_lang = QComboBox()
+        self.target_lang = AppComboBox()
         for name, code in core.LANGUAGES.items():
             self.target_lang.addItem(name, code)
         self.target_lang.setCurrentText("Русский")
 
-        self.swap_btn = QPushButton("⇄")
+        self.swap_btn = AppButton("⇄")
         self.swap_btn.setObjectName("swap_button")
-        self.swap_btn.setFixedWidth(46)
+        self.swap_btn.setFixedSize(44, 44)
         self.swap_btn.setToolTip(t("translator.swap_tooltip"))
         self.swap_btn.clicked.connect(self.swap_languages)
 
@@ -1214,7 +1216,7 @@ class TranslatorWindow(QMainWindow):
         controls.setColumnStretch(2, 1)
 
         from lingo.core.domains import DOMAIN_NAMES, DOMAIN_LABELS
-        self.domain_combo = QComboBox()
+        self.domain_combo = AppComboBox()
         self.domain_combo.addItem(t("translator.domain_normal"), "")
         for d in DOMAIN_NAMES:
             self.domain_combo.addItem(DOMAIN_LABELS[d], d)
@@ -1249,41 +1251,41 @@ class TranslatorWindow(QMainWindow):
         action_row = QHBoxLayout()
         action_row.setSpacing(8)
 
-        self.auto_check = QCheckBox(t("translator.auto_translate"))
+        self.auto_check = ToggleSwitch(t("translator.auto_translate"))
         self.auto_check.setChecked(True)
         action_row.addWidget(self.auto_check)
         action_row.addSpacing(10)
 
-        self.voice_btn = QPushButton("🎤")
+        self.voice_btn = AppButton("🎤")
         self.voice_btn.setObjectName("compact_action_button")
         self.voice_btn.setToolTip(t("translator.voice_tooltip"))
         self.voice_btn.clicked.connect(self.toggle_voice)
         action_row.addWidget(self.voice_btn)
 
-        self.speak_btn = QPushButton("🔊")
+        self.speak_btn = AppButton("🔊")
         self.speak_btn.setObjectName("compact_action_button")
         self.speak_btn.setToolTip(t("translator.speak_tooltip"))
         self.speak_btn.clicked.connect(self.speak_translation)
         action_row.addWidget(self.speak_btn)
 
-        self.copy_btn = QPushButton("📋 Копировать")
+        self.copy_btn = AppButton("📋 Копировать")
         self.copy_btn.setObjectName("secondary_action_button")
         self.copy_btn.clicked.connect(self.copy_result)
         action_row.addWidget(self.copy_btn)
 
         action_row.addStretch(1)
 
-        self.screen_btn = QPushButton("🖥 С экрана")
+        self.screen_btn = AppButton("🖥 С экрана")
         self.screen_btn.setObjectName("secondary_action_button")
         self.screen_btn.clicked.connect(self.start_screen_capture)
         action_row.addWidget(self.screen_btn)
 
-        self.image_btn = QPushButton("🖼 Картинка")
+        self.image_btn = AppButton("🖼 Картинка")
         self.image_btn.setObjectName("secondary_action_button")
         self.image_btn.clicked.connect(self.open_image_file)
         action_row.addWidget(self.image_btn)
 
-        self.translate_btn = QPushButton(t("translator.translate_btn"))
+        self.translate_btn = AppButton(t("translator.translate_btn"), "primary")
         self.translate_btn.setObjectName("primary_action_button")
         self.translate_btn.setMinimumHeight(40)
         self.translate_btn.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
@@ -1363,6 +1365,9 @@ class TranslatorWindow(QMainWindow):
         self._apply_appearance()
 
     def _theme_palette(self) -> dict[str, str]:
+        return get_palette()
+
+        # Legacy local palette retained below only for source compatibility.
         has_bg = bool(self._bg_image)
         is_light = self._theme_mode == "light"
         if is_light:
@@ -1421,17 +1426,18 @@ class TranslatorWindow(QMainWindow):
         input_border = palette["input_border"]
         status_bg = palette["status_bg"]
         has_bg = bool(self._bg_image)
-        arrow_candidates = [
-            os.path.join(os.path.dirname(APP_DIR), "assets", "arrow_down.svg"),
-            os.path.join(APP_DIR, "assets", "arrow_down.svg"),
-        ]
-        _arrow_svg = next((path for path in arrow_candidates if os.path.exists(path)), arrow_candidates[0]).replace("\\", "/")
+        _arrow_svg = (
+            "data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' "
+            "width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='M3 4.5 6 7.5 9 4.5' "
+            "fill='none' stroke='%2388888E' stroke-width='1.5' stroke-linecap='round' "
+            "stroke-linejoin='round'/%3E%3C/svg%3E"
+        )
 
         window_bg = "transparent" if has_bg else base
         self.setStyleSheet(f"""
             QMainWindow, QWidget#central {{ background: {base}; }}
             BackgroundWidget {{ background: {window_bg}; }}
-            QLabel, QCheckBox {{ color: {text}; background: transparent; }}
+            QLabel {{ color: {text}; background: transparent; }}
             QLabel#translator_title {{ font-size: 24px; font-weight: 700; }}
             QLabel#translator_subtitle {{ color: {muted}; font-size: 12px; }}
             QLabel#field_label {{ color: {field_label}; font-size: 12px; font-weight: 500; padding-bottom: 2px; }}
@@ -1481,7 +1487,7 @@ class TranslatorWindow(QMainWindow):
                 width: 36px; border: none;
             }}
             QComboBox::down-arrow {{
-                image: url({_arrow_svg});
+                image: url("{_arrow_svg}");
                 width: 12px; height: 12px;
             }}
             QComboBox QAbstractItemView {{
@@ -1496,10 +1502,10 @@ class TranslatorWindow(QMainWindow):
             }}
             QPushButton:hover {{ background: {btn_hover}; border-color: {palette["border_strong"]}; }}
             QPushButton#swap_button {{
-                font-size: 16px; font-weight: 700; padding: 6px 0;
+                font-size: 16px; font-weight: 700; padding: 0;
                 background: {btn_bg}; border: 1px solid {input_border};
-                border-radius: 20px; min-width: 40px; max-width: 40px;
-                min-height: 40px; max-height: 40px;
+                border-radius: 12px; min-width: 44px; max-width: 44px;
+                min-height: 44px; max-height: 44px;
             }}
             QPushButton#swap_button:hover {{
                 background: {btn_hover}; border-color: {palette["input_focus"]};
@@ -1518,7 +1524,6 @@ class TranslatorWindow(QMainWindow):
                 padding: 9px 20px;
             }}
             QPushButton#primary_action_button:hover {{ background: {palette["accent_hover"]}; border-color: {palette["accent_hover"]}; }}
-            QCheckBox {{ spacing: 8px; }}
             QStatusBar {{ color: {text}; background: {status_bg}; border-top: 1px solid {palette["border_subtle"]}; }}
             QLabel#status_network_label, QLabel#status_activity_label {{
                 color: {text}; padding: 0 8px; background: transparent;
@@ -1649,6 +1654,7 @@ class TranslatorWindow(QMainWindow):
                                 t("translator.mic_error", error=exc))
             return
         self._recording = True
+        self.mascot_state_requested.emit("LISTENING")
         self.voice_btn.setText(t("translator.voice_recording"))
         self.status.showMessage(t("translator.voice_speak_now"))
 
@@ -1667,16 +1673,22 @@ class TranslatorWindow(QMainWindow):
         self.status.showMessage(t("translator.voice_recognizing"))
         task = SttTask(raw, self._recorder.samplerate, self.source_lang.currentData())
         task.signals.finished.connect(self._on_speech_recognized)
-        task.signals.no_speech.connect(
-            lambda: self.status.showMessage(t("translator.voice_no_speech")))
-        task.signals.failed.connect(
-            lambda msg: self.status.showMessage(t("translator.voice_error")))
+        task.signals.no_speech.connect(self._on_speech_empty)
+        task.signals.failed.connect(self._on_speech_failed)
         self.pool.start(task)
 
     def _on_speech_recognized(self, text: str) -> None:
         self.input_edit.setPlainText(text)
         self.status.showMessage(t("translator.voice_recognized"))
         self.translate_now()
+
+    def _on_speech_empty(self) -> None:
+        self.status.showMessage(t("translator.voice_no_speech"))
+        self.mascot_state_requested.emit("IDLE")
+
+    def _on_speech_failed(self, _message: str) -> None:
+        self.status.showMessage(t("translator.voice_error"))
+        self.mascot_state_requested.emit("IDLE")
 
     # ----------------------------------------------------- голос (озвучка)
     def speak_translation(self) -> None:
@@ -2002,6 +2014,7 @@ class TranslatorWindow(QMainWindow):
         task.signals.finished.connect(self._on_translated)
         task.signals.failed.connect(self._on_translate_failed)
         self._set_activity(True)
+        self.mascot_state_requested.emit("READING")
         self._show_status_message(t("translator.status_translating"))
         self.pool.start(task)
 
@@ -2013,6 +2026,7 @@ class TranslatorWindow(QMainWindow):
                 result = apply_domain_glossary(result, domain)
             self.output_edit.setPlainText(result)
             self._set_activity(False)
+            self.mascot_state_requested.emit("SUCCESS")
             self._show_status_message("Готово")
             from lingo.core.history import add_translation
             add_translation(
@@ -2026,6 +2040,7 @@ class TranslatorWindow(QMainWindow):
     def _on_translate_failed(self, req_id: int, message: str) -> None:
         if req_id == self._translate_req:
             self._set_activity(False)
+            self.mascot_state_requested.emit("IDLE")
             self._show_status_message(t("translator.status_error_translate"))
 
     # ----------------------------------------------------------- действия
@@ -2051,6 +2066,7 @@ class TranslatorWindow(QMainWindow):
         if text:
             QApplication.clipboard().setText(text)
             self.status.showMessage(t("translator.status_copied"))
+            self.mascot_state_requested.emit("SUCCESS")
 
     def open_language_dialog(self) -> None:
         if not core.tesseract_available():
@@ -2065,6 +2081,7 @@ class TranslatorWindow(QMainWindow):
                 self, t("translator.ocr_error_title"),
                 t("account.license_limit_reached", feature=t("common.ocr")))
             return
+        self.mascot_state_requested.emit("SCANNING")
         self.showMinimized()
         QTimer.singleShot(250, self._do_capture)
 
@@ -2073,6 +2090,7 @@ class TranslatorWindow(QMainWindow):
             full = grab_full_screen()
         except Exception as exc:
             self.showNormal()
+            self.mascot_state_requested.emit("IDLE")
             QMessageBox.warning(self, t("translator.ocr_error_title"), t("translator.ocr_capture_error", error=exc))
             return
         geometry = QGuiApplication.primaryScreen().virtualGeometry()
@@ -2088,6 +2106,7 @@ class TranslatorWindow(QMainWindow):
         self.raise_()
         if image is None:
             self.status.showMessage(t("translator.status_cancelled"))
+            self.mascot_state_requested.emit("IDLE")
             return
         self._run_ocr(image)
 
@@ -2117,11 +2136,12 @@ class TranslatorWindow(QMainWindow):
             image,
             self.source_lang.currentData(),
             self.target_lang.currentData(),
-            self._provider,
+            self._translation_provider,
         )
         task.signals.finished.connect(self._on_ocr_done)
         task.signals.failed.connect(self._on_ocr_failed)
         self.status.showMessage(t("translator.ocr_recognizing"))
+        self.mascot_state_requested.emit("SCANNING")
         self.pool.start(task)
 
     def _on_ocr_done(self, req_id: int, text: str) -> None:
@@ -2129,6 +2149,7 @@ class TranslatorWindow(QMainWindow):
             return
         if not text.strip():
             self.status.showMessage(t("translator.ocr_no_text"))
+            self.mascot_state_requested.emit("IDLE")
             return
         self.input_edit.setPlainText(text)
         self.status.showMessage(t("translator.ocr_done"))
@@ -2137,6 +2158,7 @@ class TranslatorWindow(QMainWindow):
     def _on_ocr_failed(self, req_id: int, message: str) -> None:
         if req_id == self._ocr_req:
             self.status.showMessage(t("translator.ocr_error"))
+            self.mascot_state_requested.emit("IDLE")
             QMessageBox.warning(self, t("translator.tesseract_error_title"), message)
 
     def _show_tesseract_help(self) -> None:
@@ -2177,8 +2199,9 @@ class TranslatorWindow(QMainWindow):
 
 
 def _load_app_icon() -> QIcon | None:
+    assets_dir = os.path.join(os.path.dirname(APP_DIR), "assets")
     for name in ("icon.ico", "icon.png"):
-        path = os.path.join(APP_DIR, name)
+        path = os.path.join(assets_dir, name)
         if os.path.exists(path):
             return QIcon(path)
     return None

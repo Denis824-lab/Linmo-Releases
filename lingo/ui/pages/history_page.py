@@ -35,6 +35,7 @@ from lingo.core.history import (
 )
 from lingo.i18n import t
 from lingo.ui.theme import get_palette
+from lingo.ui.widgets import AppButton, AppComboBox, HoverCard
 
 _TYPE_ORDER = (
     ENTRY_TRANSLATOR,
@@ -66,7 +67,7 @@ class HistoryPage(QWidget):
         self._current_type = ENTRY_TRANSLATOR
 
         root = QVBoxLayout(self)
-        root.setContentsMargins(24, 24, 24, 24)
+        root.setContentsMargins(32, 32, 32, 32)
         root.setSpacing(16)
 
         header = QHBoxLayout()
@@ -88,8 +89,7 @@ class HistoryPage(QWidget):
         self.search_input.textChanged.connect(self._load_list)
         header.addWidget(self.search_input)
 
-        self.clear_btn = QPushButton(t("history.clear"))
-        self.clear_btn.setObjectName("secondary_btn")
+        self.clear_btn = AppButton(t("history.clear"), "ghost")
         self.clear_btn.clicked.connect(self._clear_history)
         header.addWidget(self.clear_btn)
         root.addLayout(header)
@@ -98,8 +98,7 @@ class HistoryPage(QWidget):
         scope_row.setSpacing(8)
         self._scope_buttons: dict[str, QPushButton] = {}
         for scope, key in (("history", "history.tab_history"), ("favorites", "history.tab_favorites")):
-            btn = QPushButton(t(key))
-            btn.setObjectName("segmented_btn")
+            btn = AppButton(t(key), "segment")
             btn.setCheckable(True)
             btn.clicked.connect(lambda _checked=False, s=scope: self._set_scope(s))
             self._scope_buttons[scope] = btn
@@ -116,8 +115,7 @@ class HistoryPage(QWidget):
             (ENTRY_SCREEN, "history.type_screen"),
             (ENTRY_DOCUMENTS, "history.type_documents"),
         ):
-            btn = QPushButton(t(key))
-            btn.setObjectName("segmented_btn")
+            btn = AppButton(t(key), "segment")
             btn.setCheckable(True)
             btn.clicked.connect(lambda _checked=False, et=entry_type: self._set_type(et))
             self._type_buttons[entry_type] = btn
@@ -128,15 +126,15 @@ class HistoryPage(QWidget):
         filters = QHBoxLayout()
         filters.setSpacing(10)
 
-        self.provider_combo = QComboBox()
+        self.provider_combo = AppComboBox()
         self.provider_combo.currentIndexChanged.connect(self._load_list)
         filters.addWidget(self.provider_combo)
 
-        self.lang_pair_combo = QComboBox()
+        self.lang_pair_combo = AppComboBox()
         self.lang_pair_combo.currentIndexChanged.connect(self._load_list)
         filters.addWidget(self.lang_pair_combo)
 
-        self.date_combo = QComboBox()
+        self.date_combo = AppComboBox()
         self.date_combo.addItem(t("history.filter_date_all"), "all")
         self.date_combo.addItem(t("history.filter_date_today"), "today")
         self.date_combo.addItem(t("history.filter_date_week"), "week")
@@ -243,7 +241,7 @@ class HistoryPage(QWidget):
 
     def _make_card(self, entry: dict) -> QFrame:
         meta = entry.get("meta") or {}
-        card = QFrame()
+        card = HoverCard()
         card.setObjectName("history_card")
         layout = QVBoxLayout(card)
         layout.setContentsMargins(16, 14, 16, 14)
@@ -295,39 +293,32 @@ class HistoryPage(QWidget):
         actions.setSpacing(8)
 
         if self._current_scope == "history":
-            fav_btn = QPushButton(t("history.add_favorite"))
-            fav_btn.setObjectName("pill_btn")
+            fav_btn = AppButton(t("history.add_favorite"), "ghost")
             fav_btn.clicked.connect(lambda _checked=False, eid=entry["id"]: self._add_favorite(eid))
             actions.addWidget(fav_btn)
         else:
-            remove_btn = QPushButton(t("history.remove_favorite"))
-            remove_btn.setObjectName("pill_btn")
+            remove_btn = AppButton(t("history.remove_favorite"), "ghost")
             remove_btn.clicked.connect(lambda _checked=False, eid=entry["id"]: self._remove_favorite(eid))
             actions.addWidget(remove_btn)
 
-        repeat_btn = QPushButton(t("history.repeat"))
-        repeat_btn.setObjectName("pill_btn")
+        repeat_btn = AppButton(t("history.repeat"), "ghost")
         repeat_btn.clicked.connect(lambda _checked=False, e=entry: self._repeat_entry(e))
         actions.addWidget(repeat_btn)
 
-        copy_btn = QPushButton(t("history.copy_result"))
-        copy_btn.setObjectName("pill_btn")
+        copy_btn = AppButton(t("history.copy_result"), "ghost")
         copy_btn.clicked.connect(lambda _checked=False, text=entry.get("output", ""): self._copy_text(text))
         actions.addWidget(copy_btn)
 
         if entry.get("file_path") or entry.get("result_path"):
-            open_btn = QPushButton(t("history.open_file"))
-            open_btn.setObjectName("pill_btn")
+            open_btn = AppButton(t("history.open_file"), "ghost")
             open_btn.clicked.connect(lambda _checked=False, e=entry: self._open_best_path(e))
             actions.addWidget(open_btn)
 
-            folder_btn = QPushButton(t("history.open_folder"))
-            folder_btn.setObjectName("pill_btn")
+            folder_btn = AppButton(t("history.open_folder"), "ghost")
             folder_btn.clicked.connect(lambda _checked=False, e=entry: self._open_containing_folder(e))
             actions.addWidget(folder_btn)
 
-        delete_btn = QPushButton(t("history.delete"))
-        delete_btn.setObjectName("danger_btn")
+        delete_btn = AppButton(t("history.delete"), "danger")
         if self._current_scope == "history":
             delete_btn.clicked.connect(lambda _checked=False, eid=entry["id"]: self._delete_entry(eid))
         else:
@@ -463,23 +454,10 @@ class HistoryPage(QWidget):
         p = get_palette()
         self.setStyleSheet(
             f"""
-            QWidget#history_page {{
-                background: {p["base"]};
-            }}
-            QLabel#history_title {{
-                font-size: 26px;
-                font-weight: 700;
-                color: {p["text"]};
-            }}
-            QLabel#history_subtitle {{
-                font-size: 13px;
-                color: {p["muted_text"]};
-            }}
             QFrame#history_card, QFrame#empty_card {{
-                background: {p["surface_elevated"]};
-                border: 1px solid {p["border_default"]};
-                border-radius: 18px;
+                background: {p["card"]}; border: 1px solid {p["card_border"]}; border-radius: 16px;
             }}
+            QFrame#history_card[hovered="true"] {{ background: {p["surface_alt"]}; border-color: {p["border_strong"]}; }}
             QLabel#history_primary {{
                 color: {p["text"]};
                 font-size: 15px;
@@ -510,53 +488,22 @@ class HistoryPage(QWidget):
                 color: {p["muted_text"]};
                 font-size: 13px;
             }}
-            QLineEdit#history_search, QComboBox {{
-                background: {p["input_bg"]};
-                color: {p["text"]};
-                border: 1px solid {p["input_border"]};
-                border-radius: 12px;
-                padding: 8px 12px;
-                min-height: 20px;
-            }}
-            QLineEdit#history_search:focus, QComboBox:focus {{
-                border: 1px solid {p["input_focus"]};
-            }}
             QPushButton#segmented_btn {{
-                background: {p["surface_alt"]};
+                background: transparent;
                 color: {p["muted_text"]};
-                border: 1px solid {p["border_default"]};
-                border-radius: 12px;
-                padding: 8px 14px;
-                font-size: 12px;
-                font-weight: 600;
-            }}
-            QPushButton#segmented_btn:hover {{
-                color: {p["text"]};
-                border-color: {p["border_strong"]};
-            }}
-            QPushButton#segmented_btn:checked {{
-                background: {p["accent_soft"]};
-                color: {p["text"]};
-                border-color: {p["accent"]};
-            }}
-            QPushButton#secondary_btn, QPushButton#pill_btn, QPushButton#danger_btn {{
-                background: {p["surface_alt"]};
-                color: {p["text"]};
-                border: 1px solid {p["border_default"]};
-                border-radius: 12px;
+                border: 1px solid transparent;
+                border-radius: 9px;
                 padding: 7px 12px;
                 font-size: 12px;
                 font-weight: 600;
             }}
-            QPushButton#secondary_btn:hover, QPushButton#pill_btn:hover {{
-                background: {p["btn_hover"]};
+            QPushButton#segmented_btn:hover {{
+                color: {p["text"]}; background: {p["btn_hover"]};
             }}
-            QPushButton#danger_btn {{
-                color: {p["danger"]};
-            }}
-            QPushButton#danger_btn:hover {{
+            QPushButton#segmented_btn:checked {{
                 background: {p["accent_soft"]};
-                border-color: {p["danger"]};
+                color: {p["text"]};
+                border-color: transparent;
             }}
             """
         )

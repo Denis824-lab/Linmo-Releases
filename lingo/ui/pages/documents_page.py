@@ -23,6 +23,7 @@ from lingo.core.history import add_document_entry
 from lingo.core.logging import get_logger
 from lingo.i18n import t
 from lingo.ui.theme import get_palette
+from lingo.ui.widgets import AppButton, AppComboBox, VectorDropFrame
 
 logger = get_logger(__name__)
 
@@ -79,7 +80,7 @@ class DocumentsPage(QWidget):
 
     def _setup_ui(self) -> None:
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(24, 20, 24, 20)
+        layout.setContentsMargins(32, 32, 32, 32)
         layout.setSpacing(16)
 
         title = QLabel(t("documents.title"))
@@ -90,8 +91,7 @@ class DocumentsPage(QWidget):
         subtitle.setObjectName("page_subtitle")
         layout.addWidget(subtitle)
 
-        drop_frame = QFrame()
-        drop_frame.setObjectName("drop_frame")
+        drop_frame = VectorDropFrame()
         drop_frame.setFixedHeight(160)
         drop_frame.setAcceptDrops(True)
         drop_frame.dragEnterEvent = self._drag_enter_event
@@ -116,7 +116,7 @@ class DocumentsPage(QWidget):
         btn_row = QHBoxLayout()
         btn_row.setSpacing(12)
 
-        self._select_btn = QPushButton(t("documents.select_file"))
+        self._select_btn = AppButton(t("documents.select_file"), "secondary")
         self._select_btn.setObjectName("primary_btn")
         self._select_btn.setFixedHeight(38)
         self._select_btn.clicked.connect(self._select_file)
@@ -128,7 +128,7 @@ class DocumentsPage(QWidget):
         src_label.setObjectName("field_label")
         btn_row.addWidget(src_label)
 
-        self._src_combo = QComboBox()
+        self._src_combo = AppComboBox()
         self._src_combo.setObjectName("lang_combo")
         self._src_combo.setFixedWidth(130)
         for code, name in _LANGUAGES:
@@ -139,7 +139,7 @@ class DocumentsPage(QWidget):
         tgt_label.setObjectName("field_label")
         btn_row.addWidget(tgt_label)
 
-        self._tgt_combo = QComboBox()
+        self._tgt_combo = AppComboBox()
         self._tgt_combo.setObjectName("lang_combo")
         self._tgt_combo.setFixedWidth(130)
         for code, name in _LANGUAGES:
@@ -150,7 +150,7 @@ class DocumentsPage(QWidget):
 
         layout.addLayout(btn_row)
 
-        self._translate_btn = QPushButton(t("documents.translate_btn"))
+        self._translate_btn = AppButton(t("documents.translate_btn"), "primary")
         self._translate_btn.setObjectName("primary_btn_large")
         self._translate_btn.setFixedHeight(44)
         self._translate_btn.setEnabled(False)
@@ -259,11 +259,7 @@ class DocumentsPage(QWidget):
                 color: {p["muted_text"]};
                 font-size: 13px;
             }}
-            QFrame#drop_frame {{
-                background: {p["surface_elevated"]};
-                border: 1px dashed {p["border_strong"]};
-                border-radius: 18px;
-            }}
+            QFrame#drop_frame {{ background: transparent; border: none; }}
             QLabel#drop_label {{
                 color: {p["muted_text"]};
                 font-size: 14px;

@@ -15,7 +15,7 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QEvent, QPoint, QSettings, Qt
 from PySide6.QtGui import QCloseEvent, QGuiApplication, QIcon
 from PySide6.QtWidgets import (
     QApplication,
@@ -32,7 +32,8 @@ from lingo.ui.pages.subtitles_page import SubtitlesPage
 from lingo.ui.pages.stub_page import StubPage
 from lingo.ui.pages.translator_page import TranslatorPage
 from lingo.ui.sidebar import DEFAULT_SECTIONS, Sidebar, SidebarSection
-from lingo.ui.theme import get_palette, set_palette
+from lingo.ui.mascot import MascotWidget
+from lingo.ui.theme import build_application_qss, get_palette, set_palette
 from lingo.ui.tray import TrayIcon
 
 
@@ -45,6 +46,7 @@ class MainWindow(QMainWindow):
         self.resize(1100, 640)
         self.setMinimumSize(820, 520)
         self._app_icon = icon
+        self._settings = QSettings("Lingo", "Lingo")
         if icon is not None:
             self.setWindowIcon(icon)
 
@@ -73,10 +75,45 @@ class MainWindow(QMainWindow):
         self._mini_window: MiniWindow | None = None
 
         self._apply_theme()
+        self._mascot = MascotWidget(settings=self._settings)
+        self._connect_mascot_events()
 
         QGuiApplication.styleHints().colorSchemeChanged.connect(
             self._on_system_color_scheme_changed
         )
+
+    def _connect_mascot_events(self) -> None:
+        translator = self._translator_page.window_widget
+        translator.mascot_state_requested.connect(self._on_mascot_state)
+        screen_page = self._pages.get("screen")
+        signal = getattr(screen_page, "mascot_state_requested", None)
+        if signal is not None:
+            signal.connect(self._on_mascot_state)
+
+    def _on_mascot_state(self, state: str) -> None:
+        if self._settings.value("mascot_enabled", True, type=bool):
+            self._mascot.set_state(state)
+
+    def set_mascot_enabled(self, enabled: bool) -> None:
+        self._settings.setValue("mascot_enabled", bool(enabled))
+        self._sync_mascot_visibility()
+
+    def mascot_enabled(self) -> bool:
+        return self._settings.value("mascot_enabled", True, type=bool)
+
+    def _default_mascot_position(self) -> QPoint:
+        frame = self.frameGeometry()
+        return QPoint(frame.right() - self._mascot.width() - 24, frame.top() + 24)
+
+    def _sync_mascot_visibility(self) -> None:
+        enabled = self.mascot_enabled()
+        should_show = enabled and self.isVisible() and not self.isMinimized() and self._mascot.has_assets()
+        if should_show:
+            if not self._mascot.isVisible():
+                self._mascot.restore_position(self._default_mascot_position())
+                self._mascot.show()
+        else:
+            self._mascot.hide()
 
     def _build_pages(self, sections: tuple[SidebarSection, ...]) -> None:
         """Создать по странице на каждую секцию сайдбара.
@@ -160,9 +197,11 @@ class MainWindow(QMainWindow):
         self.showNormal()
         self.activateWindow()
         self.raise_()
+        self._sync_mascot_visibility()
 
     def _tray_hide(self) -> None:
         self.hide()
+        self._sync_mascot_visibility()
 
     def _tray_toggle_video(self) -> None:
         translator_page = self._pages.get("translator")
@@ -213,38 +252,17 @@ class MainWindow(QMainWindow):
         has_bg = False
         if isinstance(translator_page, TranslatorPage):
             has_bg = bool(translator_page.window_widget._bg_image)
-            translator_page.window_widget.set_theme_mode(mode)
 
         p = set_palette(mode, has_bg)
-        self.setStyleSheet(
-            f"""
-            QMainWindow {{ background: {p["base"]}; }}
-            QStackedWidget {{ background: transparent; }}
-            QScrollBar:vertical {{
-                background: transparent;
-                width: 10px;
-                margin: 6px 2px 6px 0;
-            }}
-            QScrollBar::handle:vertical {{
-                background: {p["scrollbar"]};
-                border-radius: 5px;
-                min-height: 36px;
-            }}
-            QScrollBar::handle:vertical:hover {{
-                background: {p["scrollbar_hover"]};
-            }}
-            QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical,
-            QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical,
-            QScrollBar:horizontal, QScrollBar::handle:horizontal,
-            QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal,
-            QScrollBar::add-page:horizontal, QScrollBar::sub-page:horizontal {{
-                background: transparent;
-                border: none;
-                height: 0px;
-                width: 0px;
-            }}
-            """
-        )
+        app = QApplication.instance()
+        if app is not None:
+            app.setStyleSheet(build_application_qss(p))
+        if isinstance(translator_page, TranslatorPage):
+            translator_page.window_widget.set_theme_mode(mode)
+        # The QApplication stylesheet is the single source of Qt chrome.
+        # Clearing a prior per-window sheet prevents stale theme rules winning
+        # over the current global palette after a runtime theme switch.
+        self.setStyleSheet("")
         self.sidebar._apply_style()
         for page in self._pages.values():
             apply_style = getattr(page, "_apply_style", None)
@@ -264,11 +282,25 @@ class MainWindow(QMainWindow):
         if self._theme_mode == "system":
             self._apply_theme()
 
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        self._sync_mascot_visibility()
+
+    def hideEvent(self, event) -> None:
+        self._mascot.hide()
+        super().hideEvent(event)
+
+    def changeEvent(self, event: QEvent) -> None:
+        super().changeEvent(event)
+        if event.type() == QEvent.Type.WindowStateChange:
+            self._sync_mascot_visibility()
+
     def closeEvent(self, event: QCloseEvent) -> None:
         if self.tray.isVisible():
             event.ignore()
             self.hide()
         else:
+            self._mascot.close()
             translator = self._pages.get("translator")
             if isinstance(translator, TranslatorPage):
                 translator.shutdown()

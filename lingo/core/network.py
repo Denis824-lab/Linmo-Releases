@@ -38,7 +38,12 @@ class _NetworkCheckTask(QRunnable):
                 online = True
         except OSError:
             online = False
-        self.signals.checked.emit(online)
+        # The application can close while the socket call is still running.
+        # In that case Qt has already destroyed the receiver's signal object.
+        try:
+            self.signals.checked.emit(online)
+        except RuntimeError:
+            pass
 
 
 class NetworkMonitor(QObject):
