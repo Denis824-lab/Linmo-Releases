@@ -6,7 +6,7 @@ import os
 import sys
 
 from PySide6.QtCore import Qt, QSize, QThread, Signal
-from PySide6.QtGui import QPixmap, QIcon, QGuiApplication, QPainter, QColor, QPen
+from PySide6.QtGui import QPixmap, QIcon, QGuiApplication, QPainter, QColor, QPen, QLinearGradient
 from PySide6.QtWidgets import (
     QApplication,
     QDialog,
@@ -95,6 +95,26 @@ class _TitleBtn(QLabel):
             self.clicked.emit()
 
 
+class _AuthBackdrop(QFrame):
+    """Cropped, never stretched login artwork with a readable dark veil."""
+    def paintEvent(self, event) -> None:
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+        pixmap = _load_pixmap("auth_bg.png")
+        if pixmap:
+            scaled = pixmap.scaled(self.size(), Qt.AspectRatioMode.KeepAspectRatioByExpanding,
+                                   Qt.TransformationMode.SmoothTransformation)
+            x, y = (self.width() - scaled.width()) // 2, (self.height() - scaled.height()) // 2
+            painter.drawPixmap(x, y, scaled)
+        else:
+            painter.fillRect(self.rect(), QColor("#0c1222"))
+        gradient = QLinearGradient(0, 0, self.width(), self.height())
+        gradient.setColorAt(0, QColor(7, 13, 31, 225))
+        gradient.setColorAt(1, QColor(24, 38, 76, 170))
+        painter.fillRect(self.rect(), gradient)
+        painter.end()
+
+
 class _OAuthWorker(QThread):
     finished = Signal(dict)
 
@@ -115,7 +135,11 @@ class LoginDialog(QDialog):
     def __init__(self, auth: AuthClient, mandatory: bool = False, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setWindowTitle("Lingo — Вход")
-        self.setMinimumSize(780, 520)
+        # The login flow must remain accessible on compact displays; layouts
+        # can wrap vertically, while the window itself may not exceed the
+        # available desktop geometry.
+        self.setMinimumSize(640, 480)
+        self.resize(780, 520)
         self.setWindowFlags(Qt.WindowType.Window | Qt.WindowType.FramelessWindowHint)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
         self._auth = auth
@@ -163,7 +187,7 @@ class LoginDialog(QDialog):
         root.setSpacing(0)
         root.setSizeConstraint(QLayout.SizeConstraint.SetFixedSize)
 
-        self._main_bg = QFrame()
+        self._main_bg = _AuthBackdrop()
         self._main_bg.setObjectName("main_bg_frame")
 
         bg_layout = QVBoxLayout(self._main_bg)
@@ -409,27 +433,15 @@ class LoginDialog(QDialog):
         layout.addWidget(title)
         layout.addSpacing(6)
 
-        desc = QLabel(t("login.verify_desc"))
+        self._verify_desc = QLabel()
+        self._verify_desc.setTextFormat(Qt.TextFormat.PlainText)
+        desc = self._verify_desc
         desc.setObjectName("subtitle_text")
         desc.setWordWrap(True)
         layout.addWidget(desc)
         layout.addSpacing(24)
 
-        code_label = QLabel(t("login.verify_code_label"))
-        code_label.setObjectName("field_label")
-        layout.addWidget(code_label)
-        layout.addSpacing(4)
-
-        self.verify_code = QLineEdit()
-        self.verify_code.setObjectName("input_field")
-        self.verify_code.setPlaceholderText("000000")
-        self.verify_code.setMaxLength(6)
-        self.verify_code.setFixedHeight(36)
-        self.verify_code.returnPressed.connect(self._on_verify)
-        layout.addWidget(self.verify_code)
-        layout.addSpacing(24)
-
-        verify_btn = QPushButton(t("login.verify_btn"))
+        verify_btn = QPushButton(t("login.verify_link_check"))
         verify_btn.setObjectName("primary_btn")
         verify_btn.setFixedHeight(38)
         verify_btn.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -441,13 +453,14 @@ class LoginDialog(QDialog):
         resend_row = QHBoxLayout()
         resend_row.setSpacing(4)
         resend_row.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        resend_text = QLabel(t("login.verify_no_code"))
+        resend_text = QLabel(t("login.verify_link_no_email"))
         resend_text.setObjectName("subtitle_text")
         resend_row.addWidget(resend_text)
-        resend_link = QPushButton(t("login.verify_resend"))
+        resend_link = QPushButton(t("login.verify_link_resend"))
         resend_link.setObjectName("inline_link")
         resend_link.setCursor(Qt.CursorShape.PointingHandCursor)
-        resend_link.clicked.connect(self._on_resend_code)
+        resend_link.clicked.connect(self._on_resend_verification)
+        self._resend_link = resend_link
         resend_row.addWidget(resend_link)
         layout.addLayout(resend_row)
 
@@ -489,28 +502,6 @@ class LoginDialog(QDialog):
             google_btn.setIconSize(QSize(24, 24))
         sso_layout.addWidget(google_btn)
 
-        facebook_btn = QPushButton("  Продолжить с Facebook")
-        facebook_btn.setObjectName("sso_btn")
-        facebook_btn.setFixedHeight(36)
-        facebook_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        facebook_btn.clicked.connect(lambda: self._on_oauth("facebook"))
-        facebook_icon = _load_icon("facebook.svg")
-        if facebook_icon:
-            facebook_btn.setIcon(facebook_icon)
-            facebook_btn.setIconSize(QSize(24, 24))
-        sso_layout.addWidget(facebook_btn)
-
-        apple_btn = QPushButton("  Продолжить с Apple")
-        apple_btn.setObjectName("sso_btn")
-        apple_btn.setFixedHeight(36)
-        apple_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        apple_btn.clicked.connect(lambda: self._on_oauth("apple"))
-        apple_icon = _load_icon("apple.svg")
-        if apple_icon:
-            apple_btn.setIcon(apple_icon)
-            apple_btn.setIconSize(QSize(24, 24))
-        sso_layout.addWidget(apple_btn)
-
         return sso_layout
 
     def _build_bottom_links(self) -> QVBoxLayout:
@@ -524,10 +515,10 @@ class LoginDialog(QDialog):
         more_options.setCursor(Qt.CursorShape.PointingHandCursor)
         links_layout.addWidget(more_options)
 
-        forgot = QLabel("Получить помощь при входе")
-        forgot.setObjectName("bottom_link")
-        forgot.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        forgot = QPushButton("Восстановить пароль")
+        forgot.setObjectName("inline_link")
         forgot.setCursor(Qt.CursorShape.PointingHandCursor)
+        forgot.clicked.connect(self._on_password_reset)
         links_layout.addWidget(forgot)
 
         return links_layout
@@ -551,8 +542,16 @@ class LoginDialog(QDialog):
             QMessageBox.warning(self, t("common.error"), t("login.error_wrong"))
             return
 
-        self._result_user = user
-        self.accept()
+        if self._auth.is_mock:
+            self._result_user = user
+            self.accept()
+            return
+        if self._auth.is_email_verified():
+            self._result_user = user
+            self.accept()
+            return
+        self._show_email_verification(email, send=False)
+        return
 
     def _on_register(self) -> None:
         email = self.reg_email.text().strip()
@@ -590,32 +589,47 @@ class LoginDialog(QDialog):
             self.accept()
             return
 
+        self._show_email_verification(email, send=True)
+        return
+
+    def _show_email_verification(self, email: str, send: bool) -> None:
         self._verify_email = email
-        self._auth.send_verification_code(email)
+        self._verify_desc.setText(t("login.verify_link_desc", email=email))
         self._card_stack.setCurrentIndex(2)
-        QMessageBox.information(self, t("login.verify_sent"), t("login.verify_sent", email=email))
+        if send:
+            if self._auth.send_email_verification():
+                QMessageBox.information(self, "Lingo", t("login.verify_link_sent", email=email))
+            else:
+                QMessageBox.warning(self, t("common.error"), t("login.verify_link_send_failed"))
 
     def _on_verify(self) -> None:
-        code = self.verify_code.text().strip()
-        if len(code) != 6 or not code.isdigit():
-            QMessageBox.warning(self, t("common.error"), t("login.verify_wrong"))
-            return
-
-        email = getattr(self, "_verify_email", "")
-        if self._auth.verify_email_code(email, code):
+        if self._auth.is_email_verified():
             user = self._auth.current_user()
             if user:
                 self._result_user = user
                 self.accept()
                 return
 
-        QMessageBox.warning(self, t("common.error"), t("login.verify_wrong"))
+        QMessageBox.information(self, "Lingo", t("login.verify_link_wait"))
 
-    def _on_resend_code(self) -> None:
+    def _on_password_reset(self) -> None:
+        email = self.login_email.text().strip() if hasattr(self, "login_email") else ""
+        if not email:
+            QMessageBox.information(self, t("common.error"), "Введите email на вкладке входа, чтобы получить ссылку для сброса пароля.")
+            return
+        if self._auth.send_password_reset(email):
+            QMessageBox.information(self, "Lingo", "Ссылка для сброса пароля отправлена на ваш email.")
+        else:
+            QMessageBox.warning(self, t("common.error"), "Не удалось отправить ссылку. Проверьте подключение и адрес email.")
+
+    def _on_resend_verification(self) -> None:
         email = getattr(self, "_verify_email", "")
-        if email:
-            self._auth.send_verification_code(email)
-            QMessageBox.information(self, t("login.verify_sent"), t("login.verify_sent", email=email))
+        if not email:
+            return
+        if self._auth.send_email_verification():
+            QMessageBox.information(self, "Lingo", t("login.verify_link_sent", email=email))
+        else:
+            QMessageBox.warning(self, t("common.error"), t("login.verify_link_send_failed"))
 
     def _on_oauth(self, provider: str) -> None:
         if self._auth.is_mock:
@@ -658,7 +672,6 @@ class LoginDialog(QDialog):
                 background: transparent;
             }}
             QFrame#main_bg_frame {{
-                border-image: url("{bg_path}") 0 0 0 0 stretch stretch;
                 border-radius: 16px;
             }}
             QWidget#title_bar {{

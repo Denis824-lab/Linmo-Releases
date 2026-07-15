@@ -64,6 +64,7 @@ class MainWindow(QMainWindow):
         layout.addWidget(self.sidebar)
         layout.addWidget(self.stack, 1)
         self.setCentralWidget(central)
+        self._sync_responsive_chrome()
 
         self.sidebar.current_changed.connect(self._on_section_changed)
         initial = self.sidebar.current_section()
@@ -85,6 +86,7 @@ class MainWindow(QMainWindow):
     def _connect_mascot_events(self) -> None:
         translator = self._translator_page.window_widget
         translator.mascot_state_requested.connect(self._on_mascot_state)
+        translator.screen_capture_requested.connect(self._open_captured_screen_translation)
         screen_page = self._pages.get("screen")
         signal = getattr(screen_page, "mascot_state_requested", None)
         if signal is not None:
@@ -137,6 +139,7 @@ class MainWindow(QMainWindow):
                 sp.toggle_call.connect(
                     lambda: translator_page.window_widget.toggle_subtitles("call")
                 )
+                sp.device_changed.connect(translator_page.window_widget.set_subtitle_device)
                 translator_page.window_widget.subtitle_mode_changed.connect(
                     sp.set_mode
                 )
@@ -156,6 +159,9 @@ class MainWindow(QMainWindow):
                 widget = DocumentsPage(
                     translator_window=translator_page.window_widget, parent=self
                 )
+            elif section.section_id == "offline":
+                from lingo.ui.pages.offline_models_page import OfflineModelsPage
+                widget = OfflineModelsPage(parent=self)
             elif section.section_id == "history":
                 from lingo.ui.pages.history_page import HistoryPage
                 widget = HistoryPage(
@@ -175,6 +181,34 @@ class MainWindow(QMainWindow):
         if page is None:
             return
         self.stack.setCurrentWidget(page)
+
+    def _open_captured_screen_translation(
+        self, image, source_lang: str, target_lang: str
+    ) -> None:
+        """Open the visual screen translator and process an Alt+Z capture."""
+        screen_page = self._pages.get("screen")
+        if screen_page is None:
+            return
+
+        self.sidebar.set_current("screen")
+        self.stack.setCurrentWidget(screen_page)
+        self.showNormal()
+        self.activateWindow()
+        self.raise_()
+
+        load_capture = getattr(screen_page, "translate_captured_image", None)
+        if callable(load_capture):
+            load_capture(image, source_lang, target_lang)
+
+    def _sync_responsive_chrome(self) -> None:
+        """Keep navigation from consuming the content area in compact windows."""
+        # The content area needs about 760 px at the supported 820 px minimum
+        # for forms and the single-image screen preview to stay usable.
+        self.sidebar.set_compact(self.width() < 1060)
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        self._sync_responsive_chrome()
 
     def _build_tray(self, icon: QIcon | None) -> None:
         self.tray = TrayIcon(icon=icon, parent=self)

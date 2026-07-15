@@ -12,6 +12,7 @@ from __future__ import annotations
 from PySide6.QtCore import QSettings, Qt, Signal
 from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import (
+    QComboBox,
     QFrame,
     QHBoxLayout,
     QLabel,
@@ -36,6 +37,7 @@ class SubtitlesPage(QWidget):
 
     toggle_video = Signal()
     toggle_call = Signal()
+    device_changed = Signal(str, str)
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -69,6 +71,14 @@ class SubtitlesPage(QWidget):
         cards_row.addWidget(self._card_call, 1)
         layout.addLayout(cards_row)
 
+        self._device_label = QLabel("Источник звука")
+        self._device_label.setObjectName("subtitles_section_label")
+        layout.addWidget(self._device_label)
+        self._device_combo = QComboBox()
+        self._device_combo.setObjectName("subtitle_device_combo")
+        self._device_combo.currentIndexChanged.connect(self._on_device_changed)
+        layout.addWidget(self._device_combo)
+
         layout.addSpacing(8)
         settings_label = QLabel(t("subtitles.overlay_settings"))
         settings_label.setObjectName("subtitles_section_label")
@@ -92,6 +102,7 @@ class SubtitlesPage(QWidget):
 
         layout.addStretch(1)
         self._apply_style()
+        self._refresh_devices("video")
 
     def _build_mode_card(
         self, mode: str, icon: str, title: str, description: str
@@ -137,6 +148,7 @@ class SubtitlesPage(QWidget):
 
     def _start(self, mode: str) -> None:
         self._current_mode = mode
+        self._refresh_devices(mode)
         self._update_cards()
         if mode == "video":
             self.toggle_video.emit()
@@ -150,6 +162,7 @@ class SubtitlesPage(QWidget):
     def set_mode(self, mode: str) -> None:
         """Вызывается извне для синхронизации состояния."""
         self._current_mode = mode
+        self._refresh_devices(mode or "video")
         self._update_cards()
 
     def _update_cards(self) -> None:
@@ -160,6 +173,32 @@ class SubtitlesPage(QWidget):
             card.style().unpolish(card)
             card.style().polish(card)
 
+    def _refresh_devices(self, mode: str) -> None:
+        """Populate explicit, user-readable soundcard device choices."""
+        self._device_combo.blockSignals(True)
+        self._device_combo.clear()
+        try:
+            import soundcard as soundcard
+            devices = soundcard.all_microphones() if mode == "call" else soundcard.all_speakers()
+            for device in devices:
+                self._device_combo.addItem(device.name, device.name)
+        except Exception:
+            self._device_combo.addItem("Устройство по умолчанию", "")
+        if self._device_combo.count() == 0:
+            self._device_combo.addItem("Устройства не найдены", "")
+            self._device_combo.setEnabled(False)
+        else:
+            self._device_combo.setEnabled(True)
+            saved = self._settings.value(f"sub_{mode}_device", "", type=str)
+            index = self._device_combo.findData(saved)
+            self._device_combo.setCurrentIndex(max(0, index))
+        self._device_label.setText("Микрофон для звонка" if mode == "call" else "Системный звук для видео")
+        self._device_combo.blockSignals(False)
+
+    def _on_device_changed(self, _index: int) -> None:
+        mode = self._current_mode or "video"
+        self.device_changed.emit(mode, str(self._device_combo.currentData() or ""))
+
     def _build_slider_row(self, label: str, min_val: int, max_val: int, key: str) -> QWidget:
         row = QWidget()
         rl = QHBoxLayout(row)
@@ -168,7 +207,8 @@ class SubtitlesPage(QWidget):
 
         lbl = QLabel(label)
         lbl.setObjectName("slider_label")
-        lbl.setFixedWidth(150)
+        lbl.setMinimumWidth(110)
+        lbl.setWordWrap(True)
         rl.addWidget(lbl)
 
         slider = QSlider(Qt.Orientation.Horizontal)
@@ -288,6 +328,10 @@ class SubtitlesPage(QWidget):
             }}
             QSlider::sub-page:horizontal {{
                 background: {p["accent"]}; border-radius: 2px;
+            }}
+            QComboBox#subtitle_device_combo {{
+                background: {p["input_bg"]}; color: {p["text"]}; border: 1px solid {p["input_border"]};
+                border-radius: 10px; padding: 8px 12px;
             }}
             """
         )

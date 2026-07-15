@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import os
 
-from PySide6.QtCore import Qt, QThread, Signal
+from PySide6.QtCore import Qt, QThread, Signal, QUrl
+from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
     QComboBox,
     QFileDialog,
     QFrame,
+    QGridLayout,
     QHBoxLayout,
     QLabel,
     QMessageBox,
@@ -45,6 +47,7 @@ _LANGUAGES = [
 class _TranslateDocWorker(QThread):
     finished = Signal(str)
     error = Signal(str)
+    progress = Signal(int, int, str)
 
     def __init__(self, input_path: str, output_path: str, source: str, target: str, provider, parent=None):
         super().__init__(parent)
@@ -53,6 +56,10 @@ class _TranslateDocWorker(QThread):
         self._source = source
         self._target = target
         self._provider = provider
+        self._cancelled = False
+
+    def cancel(self) -> None:
+        self._cancelled = True
 
     def run(self):
         try:
@@ -60,7 +67,11 @@ class _TranslateDocWorker(QThread):
             if not translator:
                 self.error.emit(t("documents.unsupported"))
                 return
-            result = translator.translate_file(self._input, self._output, self._source, self._target, self._provider)
+            result = translator.translate_file(
+                self._input, self._output, self._source, self._target, self._provider,
+                progress=lambda done, total, kind: self.progress.emit(done, total, kind),
+                is_cancelled=lambda: self._cancelled,
+            )
             self.finished.emit(result)
         except Exception as e:
             logger.error("Doc translation error: %s", e)
@@ -113,40 +124,43 @@ class DocumentsPage(QWidget):
 
         layout.addWidget(drop_frame)
 
-        btn_row = QHBoxLayout()
+        self._actions_layout = QGridLayout()
+        btn_row = self._actions_layout
         btn_row.setSpacing(12)
 
         self._select_btn = AppButton(t("documents.select_file"), "secondary")
         self._select_btn.setObjectName("primary_btn")
         self._select_btn.setFixedHeight(38)
         self._select_btn.clicked.connect(self._select_file)
-        btn_row.addWidget(self._select_btn)
+        btn_row.addWidget(self._select_btn, 0, 0)
 
-        btn_row.addStretch(1)
-
-        src_label = QLabel(t("documents.source_lang"))
-        src_label.setObjectName("field_label")
-        btn_row.addWidget(src_label)
+        self._src_label = QLabel(t("documents.source_lang"))
+        self._src_label.setObjectName("field_label")
+        btn_row.addWidget(self._src_label, 0, 1)
 
         self._src_combo = AppComboBox()
         self._src_combo.setObjectName("lang_combo")
-        self._src_combo.setFixedWidth(130)
+        self._src_combo.setMinimumWidth(100)
+        self._src_combo.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         for code, name in _LANGUAGES:
             self._src_combo.addItem(name, code)
-        btn_row.addWidget(self._src_combo)
+        btn_row.addWidget(self._src_combo, 0, 2)
 
-        tgt_label = QLabel(t("documents.target_lang"))
-        tgt_label.setObjectName("field_label")
-        btn_row.addWidget(tgt_label)
+        self._tgt_label = QLabel(t("documents.target_lang"))
+        self._tgt_label.setObjectName("field_label")
+        btn_row.addWidget(self._tgt_label, 0, 3)
 
         self._tgt_combo = AppComboBox()
         self._tgt_combo.setObjectName("lang_combo")
-        self._tgt_combo.setFixedWidth(130)
+        self._tgt_combo.setMinimumWidth(100)
+        self._tgt_combo.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         for code, name in _LANGUAGES:
             if code != "auto":
                 self._tgt_combo.addItem(name, code)
         self._tgt_combo.setCurrentIndex(0)
-        btn_row.addWidget(self._tgt_combo)
+        btn_row.addWidget(self._tgt_combo, 0, 4)
+        btn_row.setColumnStretch(2, 1)
+        btn_row.setColumnStretch(4, 1)
 
         layout.addLayout(btn_row)
 
@@ -157,12 +171,35 @@ class DocumentsPage(QWidget):
         self._translate_btn.clicked.connect(self._translate)
         layout.addWidget(self._translate_btn)
 
+        self._cancel_btn = AppButton("Отменить", "secondary")
+        self._cancel_btn.setVisible(False)
+        self._cancel_btn.clicked.connect(self._cancel_translation)
+        layout.addWidget(self._cancel_btn)
+
         self._status_label = QLabel("")
         self._status_label.setObjectName("status_label")
         self._status_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         layout.addWidget(self._status_label)
 
         layout.addStretch(1)
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        if not hasattr(self, "_actions_layout"):
+            return
+        compact = self.width() < 700
+        if compact:
+            self._actions_layout.addWidget(self._select_btn, 0, 0, 1, 4)
+            self._actions_layout.addWidget(self._src_label, 1, 0)
+            self._actions_layout.addWidget(self._src_combo, 1, 1)
+            self._actions_layout.addWidget(self._tgt_label, 1, 2)
+            self._actions_layout.addWidget(self._tgt_combo, 1, 3)
+        else:
+            for column, widget in enumerate((
+                self._select_btn, self._src_label, self._src_combo,
+                self._tgt_label, self._tgt_combo,
+            )):
+                self._actions_layout.addWidget(widget, 0, column)
 
     def _select_file(self) -> None:
         path, _ = QFileDialog.getOpenFileName(
@@ -197,6 +234,20 @@ class DocumentsPage(QWidget):
         self._translate_btn.setEnabled(True)
         self._status_label.setText("")
 
+        self._result_actions = QWidget()
+        result_layout = QHBoxLayout(self._result_actions)
+        result_layout.setContentsMargins(0, 0, 0, 0)
+        self._open_result_btn = AppButton("Открыть результат", "secondary")
+        self._open_result_btn.clicked.connect(self._open_result)
+        self._open_folder_btn = AppButton("Открыть папку", "secondary")
+        self._open_folder_btn.clicked.connect(self._open_result_folder)
+        result_layout.addStretch(1)
+        result_layout.addWidget(self._open_result_btn)
+        result_layout.addWidget(self._open_folder_btn)
+        result_layout.addStretch(1)
+        self._result_actions.setVisible(False)
+        layout.addWidget(self._result_actions)
+
     def _translate(self) -> None:
         if not self._file_path:
             return
@@ -212,18 +263,54 @@ class DocumentsPage(QWidget):
         self._last_target = str(tgt or "ru")
 
         base, ext = os.path.splitext(self._file_path)
-        output_path = f"{base}_translated{ext}"
+        suggested = f"{base}_translated{ext}"
+        output_path, _ = QFileDialog.getSaveFileName(
+            self, "Сохранить перевод", suggested,
+            "Word (*.docx)" if ext == ".docx" else "PDF (*.pdf)",
+        )
+        if not output_path:
+            return
+        if os.path.abspath(output_path) == os.path.abspath(self._file_path):
+            QMessageBox.warning(self, t("common.error"), "Исходный файл нельзя перезаписывать.")
+            return
+        if os.path.exists(output_path):
+            answer = QMessageBox.question(self, "Lingo", "Файл результата уже существует. Заменить его?")
+            if answer != QMessageBox.StandardButton.Yes:
+                return
+        if ext == ".pdf":
+            answer = QMessageBox.warning(
+                self, "PDF beta", "Будет создан новый PDF с переведённым текстом. Исходная верстка может отличаться.",
+                QMessageBox.StandardButton.Ok | QMessageBox.StandardButton.Cancel,
+            )
+            if answer != QMessageBox.StandardButton.Ok:
+                return
 
         self._translate_btn.setEnabled(False)
+        self._cancel_btn.setVisible(True)
+        self._result_actions.setVisible(False)
         self._status_label.setText(t("documents.translating"))
 
         self._worker = _TranslateDocWorker(self._file_path, output_path, src, tgt, provider, self)
         self._worker.finished.connect(self._on_done)
         self._worker.error.connect(self._on_error)
+        self._worker.progress.connect(self._on_progress)
         self._worker.start()
+
+    def _cancel_translation(self) -> None:
+        if self._worker and self._worker.isRunning():
+            self._worker.cancel()
+            self._cancel_btn.setEnabled(False)
+            self._status_label.setText("Отменяем перевод после текущего блока…")
+
+    def _on_progress(self, current: int, total: int, kind: str) -> None:
+        self._status_label.setText(f"{t('documents.translating')} {kind}: {current}/{total}")
 
     def _on_done(self, path: str) -> None:
         self._translate_btn.setEnabled(True)
+        self._cancel_btn.setVisible(False)
+        self._cancel_btn.setEnabled(True)
+        self._last_output_path = path
+        self._result_actions.setVisible(True)
         self._status_label.setText(t("documents.saved_to", path=path))
         if self._file_path:
             try:
@@ -244,8 +331,20 @@ class DocumentsPage(QWidget):
 
     def _on_error(self, msg: str) -> None:
         self._translate_btn.setEnabled(True)
-        self._status_label.setText(t("documents.error"))
+        self._cancel_btn.setVisible(False)
+        self._cancel_btn.setEnabled(True)
+        self._status_label.setText("Перевод отменён" if "отмен" in msg.lower() else t("documents.error"))
         QMessageBox.warning(self, t("common.error"), f"{t('documents.error')}: {msg}")
+
+    def _open_result(self) -> None:
+        path = getattr(self, "_last_output_path", "")
+        if path:
+            QDesktopServices.openUrl(QUrl.fromLocalFile(path))
+
+    def _open_result_folder(self) -> None:
+        path = getattr(self, "_last_output_path", "")
+        if path:
+            QDesktopServices.openUrl(QUrl.fromLocalFile(os.path.dirname(path)))
 
     def _apply_style(self) -> None:
         p = get_palette()

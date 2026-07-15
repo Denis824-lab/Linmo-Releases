@@ -282,6 +282,10 @@ class SettingsPage(QWidget):
         relaunch_btn.clicked.connect(self._relaunch_onboarding)
         layout.addWidget(relaunch_btn)
 
+        report_btn = QPushButton("Экспортировать beta-отчёт")
+        report_btn.clicked.connect(self._export_beta_report)
+        layout.addWidget(report_btn)
+
         layout.addStretch(1)
         return page
 
@@ -346,6 +350,19 @@ class SettingsPage(QWidget):
             from lingo.ui.pages.onboarding import OnboardingDialog
             dlg = OnboardingDialog(main)
             dlg.exec()
+
+    def _export_beta_report(self) -> None:
+        path, _ = QFileDialog.getSaveFileName(self, "Сохранить beta-отчёт", "lingo-beta-report.zip", "ZIP (*.zip)")
+        if not path:
+            return
+        if not path.lower().endswith(".zip"):
+            path += ".zip"
+        try:
+            from lingo.core.beta_report import export_beta_report
+            export_beta_report(path)
+            QMessageBox.information(self, "Lingo", "Отчёт создан. Он не отправляется автоматически.")
+        except OSError as exc:
+            QMessageBox.warning(self, t("common.error"), f"Не удалось создать отчёт: {exc}")
 
     def _on_export_settings(self) -> None:
         path, _ = QFileDialog.getSaveFileName(

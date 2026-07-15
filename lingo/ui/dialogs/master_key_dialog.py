@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import os
 import sys
-import time
 
 from PySide6.QtCore import Qt, QSize
 from PySide6.QtGui import QPixmap
@@ -19,8 +18,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from lingo.account.master_key import MASTER_KEY_PATTERN, validate_master_key
-from lingo.account.license import License, save_license
+from lingo.account.master_key import MASTER_KEY_PATTERN
+from lingo.account.entitlement import EntitlementClient
 from lingo.i18n import t
 
 
@@ -41,11 +40,12 @@ def _load_pixmap(name: str) -> QPixmap | None:
 
 
 class MasterKeyDialog(QDialog):
-    def __init__(self, user_id: str = "local", parent: QWidget | None = None) -> None:
+    def __init__(self, auth, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setWindowTitle(t("master_key.title"))
-        self.setFixedSize(780, 480)
-        self._user_id = user_id
+        self.resize(780, 480)
+        self.setMinimumSize(640, 400)
+        self._entitlement = EntitlementClient(auth)
 
         self.setWindowFlags(
             Qt.WindowType.Dialog | Qt.WindowType.CustomizeWindowHint
@@ -153,18 +153,11 @@ class MasterKeyDialog(QDialog):
         if not MASTER_KEY_PATTERN.match(key):
             QMessageBox.warning(self, t("common.error"), t("master_key.invalid"))
             return
-        if validate_master_key(key, self._user_id):
-            now = time.time()
-            lic = License(
-                type="paid",
-                user_id=self._user_id,
-                expires_at=now + 365 * 86400,
-            )
-            save_license(lic)
+        if self._entitlement.redeem_master_key(key):
             QMessageBox.information(self, t("common.ok"), t("master_key.success"))
             self.accept()
         else:
-            QMessageBox.warning(self, t("common.error"), t("master_key.invalid"))
+            QMessageBox.warning(self, t("common.error"), "Код недействителен, уже использован или недоступен сервер активации.")
 
     def _apply_style(self) -> None:
         self.setStyleSheet("""

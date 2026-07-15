@@ -7,6 +7,21 @@ const targetLang = document.getElementById('target-lang');
 
 let isTranslating = false;
 
+async function translateOnDevice(text, source, target) {
+  // Translator is feature-detected in the extension document, not the MV3
+  // service worker. Chromium exposes this experimental API only in supported
+  // document contexts; desktop Lingo never depends on Chrome being present.
+  if (!globalThis.Translator || typeof globalThis.Translator.availability !== 'function') return null;
+  const availability = await globalThis.Translator.availability({ sourceLanguage: source, targetLanguage: target });
+  if (availability === 'unavailable') return null;
+  const translator = await globalThis.Translator.create({ sourceLanguage: source, targetLanguage: target });
+  try {
+    return await translator.translate(text);
+  } finally {
+    translator.destroy?.();
+  }
+}
+
 translateBtn.addEventListener('click', async () => {
   const text = inputText.value.trim();
   if (!text || isTranslating) return;
@@ -19,35 +34,28 @@ translateBtn.addEventListener('click', async () => {
   resultDiv.className = 'result-area empty';
 
   try {
-    const response = await fetch('https://translate.googleapis.com/translate_a/single', {
-      method: 'GET',
-      params: {
-        client: 'gtx',
-        sl: sourceLang.value,
-        tl: targetLang.value,
-        dt: 't',
-        q: text
-      }
-    });
-
-    const url = new URL('https://translate.googleapis.com/translate_a/single');
-    url.searchParams.set('client', 'gtx');
-    url.searchParams.set('sl', sourceLang.value);
-    url.searchParams.set('tl', targetLang.value);
-    url.searchParams.set('dt', 't');
-    url.searchParams.set('q', text);
-
-    const resp = await fetch(url.toString());
-    const data = await resp.json();
-
-    if (data && data[0]) {
-      const translated = data[0].map(item => item[0]).join('');
+    const source = sourceLang.value;
+    const target = targetLang.value;
+    let translated = source === 'auto' ? null : await translateOnDevice(text, source, target);
+    if (translated) {
       resultDiv.textContent = translated;
+      resultDiv.className = 'result-area';
+      statusDiv.textContent = 'Translated on this device';
+      statusDiv.className = 'status success';
+    } else {
+      const url = new URL('https://translate.googleapis.com/translate_a/single');
+      url.searchParams.set('client', 'gtx');
+      url.searchParams.set('sl', source);
+      url.searchParams.set('tl', target);
+      url.searchParams.set('dt', 't');
+      url.searchParams.set('q', text);
+      const resp = await fetch(url.toString());
+      const data = await resp.json();
+      if (!data || !data[0]) throw new Error('Invalid response');
+      resultDiv.textContent = data[0].map(item => item[0]).join('');
       resultDiv.className = 'result-area';
       statusDiv.textContent = 'Translation complete';
       statusDiv.className = 'status success';
-    } else {
-      throw new Error('Invalid response');
     }
   } catch (error) {
     statusDiv.textContent = 'Translation failed: ' + error.message;

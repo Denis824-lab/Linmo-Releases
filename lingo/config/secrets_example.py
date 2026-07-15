@@ -3,6 +3,16 @@ FIREBASE_AUTH_DOMAIN = ""
 FIREBASE_PROJECT_ID = ""
 FIREBASE_SERVICE_ACCOUNT_PATH = ""
 
+# Runtime environment. Production builds must never enable mock authentication.
+APP_ENV = "development"  # development | beta | production
+# Beta builds are fully free and use Firebase Spark Auth only. Do not deploy
+# Firebase Functions, configure SMTP, or add a billing plan for beta.
+# The commercial release will use the owner's independent VPS backend.
+RELEASE_CHANNEL = "beta"  # beta | production
+APP_WEBSITE_URL = ""
+PRIVACY_POLICY_URL = ""
+TERMS_URL = ""
+
 GOOGLE_CLIENT_ID = ""
 GOOGLE_CLIENT_SECRET = ""
 

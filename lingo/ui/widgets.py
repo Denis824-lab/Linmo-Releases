@@ -15,7 +15,7 @@ from PySide6.QtCore import (
     QVariantAnimation,
     Signal,
 )
-from PySide6.QtGui import QColor, QFontMetrics, QGuiApplication, QKeyEvent, QPainter, QPen
+from PySide6.QtGui import QColor, QFontMetrics, QGuiApplication, QIcon, QKeyEvent, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (
     QComboBox,
     QFrame,
@@ -168,7 +168,39 @@ class AppButton(QPushButton):
         painter.drawRoundedRect(rect, radius, radius)
         painter.setPen(text_color)
         painter.setFont(self.font())
-        painter.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter, self.text())
+        icon = self.icon()
+        text = self.text()
+        if icon.isNull():
+            painter.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter, text)
+        else:
+            icon_side = min(20, max(16, min(self.width(), self.height()) - 16))
+            spacing = 8 if text else 0
+            text_width = painter.fontMetrics().horizontalAdvance(text)
+            group_width = icon_side + spacing + text_width
+            start_x = (self.width() - group_width) // 2
+            # Lucide paths have uneven visual bounds inside their 24px viewBox.
+            # This small optical correction aligns the visible stroke with text,
+            # not merely the invisible SVG canvas.
+            icon_rect = QRectF(start_x + 2, (self.height() - icon_side) / 2 + 2, icon_side, icon_side)
+
+            device_pixel_ratio = self.devicePixelRatioF()
+            pixel_side = max(1, round(icon_side * device_pixel_ratio))
+            source = icon.pixmap(QSize(pixel_side, pixel_side), QIcon.Mode.Normal)
+            tinted = QPixmap(source.size())
+            tinted.fill(Qt.GlobalColor.transparent)
+            icon_painter = QPainter(tinted)
+            icon_painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
+            icon_painter.drawPixmap(0, 0, source)
+            icon_painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceIn)
+            icon_painter.fillRect(tinted.rect(), text_color)
+            icon_painter.end()
+            tinted.setDevicePixelRatio(device_pixel_ratio)
+            painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
+            painter.drawPixmap(icon_rect.toRect(), tinted)
+
+            if text:
+                text_rect = QRectF(start_x + icon_side + spacing, 0, text_width, self.height())
+                painter.drawText(text_rect, Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, text)
         painter.end()
 
 

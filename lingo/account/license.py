@@ -27,6 +27,8 @@ class License:
     hwid: str = ""
     expires_at: float = 0.0
     sig: str = ""
+    validated_at: float = 0.0
+    device_slots: int = 0
 
 
 def load_license() -> License | None:
@@ -55,6 +57,11 @@ def is_license_valid(lic: License) -> bool:
         return True
     if lic.expires_at > 0 and time.time() > lic.expires_at:
         return False
+    # A server-issued entitlement may be used offline for a short grace period.
+    # Legacy licenses without a validation timestamp remain valid only until they
+    # are replaced by the entitlement service during beta migration.
+    if lic.validated_at and time.time() - lic.validated_at > OFFLINE_DAYS * 86400:
+        return False
     return True
 
 
@@ -71,6 +78,7 @@ def license_type_label(lic: License | None) -> str:
     if lic is None or lic.type == "none":
         return "common.free"
     labels = {
+        "beta": "common.beta",
         "trial": "common.trial",
         "paid": "common.paid",
         "lifetime": "common.lifetime",
@@ -79,6 +87,12 @@ def license_type_label(lic: License | None) -> str:
 
 
 def get_license_limits(lic: License | None) -> dict:
-    if lic and is_license_valid(lic) and lic.type in ("trial", "paid", "lifetime"):
+    # Open beta is deliberately unlimited.  This check is release-policy
+    # based, not a locally forged beta license, and is removed from the
+    # commercial path by switching RELEASE_CHANNEL to production.
+    from lingo.config.release import is_beta_build
+    if is_beta_build():
+        return {"subtitle_minutes": -1, "ocr_daily": -1, "voice_daily": -1, "text_length": -1}
+    if lic and is_license_valid(lic) and lic.type in ("trial", "paid", "lifetime", "beta"):
         return {"subtitle_minutes": -1, "ocr_daily": -1, "voice_daily": -1, "text_length": -1}
     return {"subtitle_minutes": 60, "ocr_daily": 10, "voice_daily": 10, "text_length": 5000}

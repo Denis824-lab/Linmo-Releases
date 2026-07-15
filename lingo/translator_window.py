@@ -105,6 +105,13 @@ if getattr(sys, "frozen", False):
 else:
     APP_DIR = os.path.dirname(os.path.abspath(__file__))
 
+ASSETS_DIR = os.path.join(os.path.dirname(APP_DIR), "assets")
+
+
+def _asset_icon(filename: str) -> QIcon:
+    """Load a toolbar SVG; AppButton applies the active theme colour at paint time."""
+    return QIcon(os.path.join(ASSETS_DIR, filename))
+
 # Горячие клавиши по умолчанию (пользователь может изменить в настройках).
 DEFAULT_HOTKEYS = {
     "screen": "alt+z",
@@ -299,118 +306,6 @@ class TtsTask(QRunnable):
 
 # ==========================================================================
 #  Скачивание языков распознавания
-# ==========================================================================
-class _DownloadSignals(QObject):
-    progress = Signal(str, int, int)   # (код, скачано, всего)
-    one_done = Signal(str, bool, str)  # (код, успех, ошибка)
-    all_done = Signal()
-
-
-class DownloadTask(QRunnable):
-    def __init__(self, codes: list[str]):
-        super().__init__()
-        self.codes = codes
-        self.signals = _DownloadSignals()
-
-    def run(self) -> None:
-        for code in self.codes:
-            try:
-                core.download_language(
-                    code, progress=lambda d, t, c=code: self.signals.progress.emit(c, d, t)
-                )
-                self.signals.one_done.emit(code, True, "")
-            except Exception as exc:
-                self.signals.one_done.emit(code, False, str(exc))
-        self.signals.all_done.emit()
-
-
-class LanguageDownloadDialog(QDialog):
-    """Окно выбора и скачивания языков для распознавания текста."""
-
-    def __init__(self, parent=None):
-        super().__init__(parent)
-        self.setWindowTitle(t("translator.lang_dialog_title"))
-        self.resize(420, 480)
-        self.pool = QThreadPool.globalInstance()
-
-        layout = QVBoxLayout(self)
-        layout.addWidget(QLabel(t("translator.lang_dialog_hint")))
-
-        self.list = QListWidget()
-        layout.addWidget(self.list, 1)
-        self._populate()
-
-        self.progress = QProgressBar()
-        self.progress.setVisible(False)
-        layout.addWidget(self.progress)
-
-        self.status = QLabel("")
-        layout.addWidget(self.status)
-
-        buttons = QHBoxLayout()
-        self.download_btn = QPushButton(t("translator.lang_dialog_download"))
-        self.download_btn.clicked.connect(self._start_download)
-        close_btn = QPushButton(t("translator.lang_dialog_close"))
-        close_btn.clicked.connect(self.accept)
-        buttons.addStretch(1)
-        buttons.addWidget(self.download_btn)
-        buttons.addWidget(close_btn)
-        layout.addLayout(buttons)
-
-    def _populate(self) -> None:
-        self.list.clear()
-        for name, _our_code, tess_code in core.downloadable_languages():
-            installed = core.is_language_downloaded(tess_code)
-            suffix = t("translator.lang_dialog_installed") if installed else ""
-            item = QListWidgetItem(f"{name}{suffix}")
-            item.setData(Qt.ItemDataRole.UserRole, tess_code)
-            item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
-            item.setCheckState(Qt.CheckState.Unchecked)
-            if installed:
-                item.setForeground(QColor(0, 150, 0))
-            self.list.addItem(item)
-
-    def _start_download(self) -> None:
-        codes = []
-        for i in range(self.list.count()):
-            item = self.list.item(i)
-            if item.checkState() == Qt.CheckState.Checked:
-                codes.append(item.data(Qt.ItemDataRole.UserRole))
-        if not codes:
-            self.status.setText(t("translator.lang_dialog_nothing_checked"))
-            return
-
-        self.download_btn.setEnabled(False)
-        self.progress.setVisible(True)
-        self.progress.setValue(0)
-
-        task = DownloadTask(codes)
-        task.signals.progress.connect(self._on_progress)
-        task.signals.one_done.connect(self._on_one_done)
-        task.signals.all_done.connect(self._on_all_done)
-        self.pool.start(task)
-
-    def _on_progress(self, code: str, downloaded: int, total: int) -> None:
-        if total > 0:
-            self.progress.setMaximum(total)
-            self.progress.setValue(downloaded)
-        self.status.setText(t("translator.lang_dialog_downloading", code=code, kb=downloaded // 1024))
-
-    def _on_one_done(self, code: str, ok: bool, error: str) -> None:
-        if ok:
-            self.status.setText(f"Готово: {code}")
-        else:
-            self.status.setText(f"Ошибка при {code}: {error}")
-
-    def _on_all_done(self) -> None:
-        self.progress.setVisible(False)
-        self.download_btn.setEnabled(True)
-        self.status.setText(t("translator.lang_dialog_done"))
-        self._populate()
-
-
-# ==========================================================================
-#  Выделение области экрана ("ножницы")
 # ==========================================================================
 def _pil_to_qpixmap(image: Image.Image) -> QPixmap:
     rgba = image.convert("RGBA")
@@ -951,12 +846,13 @@ class SubtitleWorker(QThread):
     POLL_INTERVAL_MS = 50        # как часто проверять результаты перевода
 
     def __init__(self, source_code: str, target_code: str, model,
-                 mode: str = "video", provider=None):
+                 mode: str = "video", provider=None, device_name: str = ""):
         super().__init__()
         self.source = source_code
         self.target = target_code
         self.model = model
         self.mode = mode
+        self.device_name = device_name
         self._provider = provider
         self._running = True
         self._seq = 0
@@ -985,16 +881,9 @@ class SubtitleWorker(QThread):
         self._pump = _TranslationPump(self.source, self.target, self._provider)
         self._pump.start()
 
-        self._poll_timer = QTimer()
-        self._poll_timer.setInterval(self.POLL_INTERVAL_MS)
-        self._poll_timer.timeout.connect(self._poll_translations)
-        self._poll_timer.start()
-
         try:
             self._capture_loop()
         finally:
-            if self._poll_timer is not None:
-                self._poll_timer.stop()
             if self._pump is not None:
                 self._pump.stop()
             if com_initialized:
@@ -1019,14 +908,20 @@ class SubtitleWorker(QThread):
         from vosk import KaldiRecognizer
 
         try:
-            speaker = sc.default_speaker()
-            mic = sc.get_microphone(speaker.name, include_loopback=True)
+            if self.mode == "call":
+                mic = sc.get_microphone(self.device_name) if self.device_name else sc.default_microphone()
+                self.status.emit("Слушаю микрофон…")
+            else:
+                speaker = sc.get_speaker(self.device_name) if self.device_name else sc.default_speaker()
+                mic = sc.get_microphone(speaker.name, include_loopback=True)
+                self.status.emit("Слушаю системный звук…")
         except Exception as exc:
             self.error.emit(f"Не удалось получить звук системы: {exc}")
             return
 
         rec = KaldiRecognizer(self.model, self.SR)
-        self.status.emit("Слушаю…")
+        if not self._running:
+            return
         last_partial = ""
 
         try:
@@ -1059,6 +954,11 @@ class SubtitleWorker(QThread):
                                 self.update.emit(partial, "", False, self._seq)
                                 self._pump.submit(partial, self._seq)
 
+                    # QThread.run does not start a Qt event loop, therefore a
+                    # QTimer here would never tick. Poll directly from the
+                    # capture loop to keep translation updates deterministic.
+                    self._poll_translations()
+
                     # Проверка тишины: если speaker замолчал ≥1.5с,
                     # финализируем последний накопленный фрагмент
                     silent = self._segmenter.on_tick(now)
@@ -1074,6 +974,10 @@ class SubtitleWorker(QThread):
 #  Главное окно
 # ==========================================================================
 class TranslatorWindow(QMainWindow):
+    # Emitted after a region has been selected with the global screen-capture
+    # shortcut. The shell window owns navigation to the visual image translator.
+    screen_capture_requested = Signal(object, str, str)
+
     AUTO_DELAY_MS = 600
 
     activity_changed = Signal(bool)
@@ -1248,49 +1152,56 @@ class TranslatorWindow(QMainWindow):
         splitter.setSizes([520, 520])
         editors_layout.addWidget(splitter, 1)
 
-        action_row = QHBoxLayout()
+        self._action_layout = QGridLayout()
+        action_row = self._action_layout
         action_row.setSpacing(8)
 
         self.auto_check = ToggleSwitch(t("translator.auto_translate"))
         self.auto_check.setChecked(True)
-        action_row.addWidget(self.auto_check)
-        action_row.addSpacing(10)
+        action_row.addWidget(self.auto_check, 0, 0)
 
         self.voice_btn = AppButton("🎤")
         self.voice_btn.setObjectName("compact_action_button")
+        self.voice_btn.setCheckable(True)
+        self.voice_btn.setIcon(_asset_icon("mic.svg"))
+        self.voice_btn.setText("")
         self.voice_btn.setToolTip(t("translator.voice_tooltip"))
         self.voice_btn.clicked.connect(self.toggle_voice)
-        action_row.addWidget(self.voice_btn)
+        action_row.addWidget(self.voice_btn, 0, 1)
 
         self.speak_btn = AppButton("🔊")
         self.speak_btn.setObjectName("compact_action_button")
+        self.speak_btn.setIcon(_asset_icon("volume-2.svg"))
+        self.speak_btn.setText("")
         self.speak_btn.setToolTip(t("translator.speak_tooltip"))
         self.speak_btn.clicked.connect(self.speak_translation)
-        action_row.addWidget(self.speak_btn)
+        action_row.addWidget(self.speak_btn, 0, 2)
 
-        self.copy_btn = AppButton("📋 Копировать")
+        self.copy_btn = AppButton("Копировать")
         self.copy_btn.setObjectName("secondary_action_button")
+        self.copy_btn.setIcon(_asset_icon("clipboard-copy.svg"))
         self.copy_btn.clicked.connect(self.copy_result)
-        action_row.addWidget(self.copy_btn)
+        action_row.addWidget(self.copy_btn, 0, 3)
 
-        action_row.addStretch(1)
-
-        self.screen_btn = AppButton("🖥 С экрана")
+        self.screen_btn = AppButton("С экрана")
         self.screen_btn.setObjectName("secondary_action_button")
+        self.screen_btn.setIcon(_asset_icon("monitor.svg"))
         self.screen_btn.clicked.connect(self.start_screen_capture)
-        action_row.addWidget(self.screen_btn)
+        action_row.addWidget(self.screen_btn, 0, 4)
 
-        self.image_btn = AppButton("🖼 Картинка")
+        self.image_btn = AppButton("Картинка")
         self.image_btn.setObjectName("secondary_action_button")
+        self.image_btn.setIcon(_asset_icon("image.svg"))
         self.image_btn.clicked.connect(self.open_image_file)
-        action_row.addWidget(self.image_btn)
+        action_row.addWidget(self.image_btn, 0, 5)
 
         self.translate_btn = AppButton(t("translator.translate_btn"), "primary")
         self.translate_btn.setObjectName("primary_action_button")
         self.translate_btn.setMinimumHeight(40)
-        self.translate_btn.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+        self.translate_btn.setSizePolicy(QSizePolicy.Policy.MinimumExpanding, QSizePolicy.Policy.Fixed)
         self.translate_btn.clicked.connect(self.translate_now)
-        action_row.addWidget(self.translate_btn)
+        action_row.addWidget(self.translate_btn, 0, 6)
+        action_row.setColumnStretch(3, 1)
 
         editors_layout.addLayout(action_row)
         root.addWidget(editors_card, 1)
@@ -1302,6 +1213,26 @@ class TranslatorWindow(QMainWindow):
         self.input_edit.textChanged.connect(self._on_text_changed)
         self.source_lang.currentIndexChanged.connect(self.translate_now)
         self.target_lang.currentIndexChanged.connect(self.translate_now)
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        if not hasattr(self, "_action_layout"):
+            return
+        compact = self.width() < 760
+        if compact:
+            self._action_layout.addWidget(self.auto_check, 0, 0, 1, 3)
+            self._action_layout.addWidget(self.voice_btn, 0, 3)
+            self._action_layout.addWidget(self.speak_btn, 0, 4)
+            self._action_layout.addWidget(self.copy_btn, 1, 0)
+            self._action_layout.addWidget(self.screen_btn, 1, 1)
+            self._action_layout.addWidget(self.image_btn, 1, 2)
+            self._action_layout.addWidget(self.translate_btn, 1, 3, 1, 2)
+        else:
+            for column, widget in enumerate((
+                self.auto_check, self.voice_btn, self.speak_btn, self.copy_btn,
+                self.screen_btn, self.image_btn, self.translate_btn,
+            )):
+                self._action_layout.addWidget(widget, 0, column)
 
     def _build_status_indicators(self) -> None:
         self.network_label = QLabel()
@@ -1636,6 +1567,7 @@ class TranslatorWindow(QMainWindow):
     # ----------------------------------------------------- голос (ввод)
     def toggle_voice(self) -> None:
         if self._feature_usage_check("voice", "voice_daily"):
+            self.voice_btn.setChecked(self._recording)
             limits = self._get_license_limits()
             QMessageBox.information(
                 self, t("translator.voice_btn_default"),
@@ -1650,17 +1582,23 @@ class TranslatorWindow(QMainWindow):
         try:
             self._recorder.start()
         except Exception as exc:
+            self.voice_btn.setChecked(False)
+            self.voice_btn.setToolTip(t("translator.voice_tooltip"))
             QMessageBox.warning(self, t("translator.mic_error_title"),
                                 t("translator.mic_error", error=exc))
             return
         self._recording = True
         self.mascot_state_requested.emit("LISTENING")
-        self.voice_btn.setText(t("translator.voice_recording"))
+        self.voice_btn.setChecked(True)
+        self.voice_btn.setToolTip(t("translator.voice_recording"))
+        self.voice_btn.setAccessibleName(t("translator.voice_recording"))
         self.status.showMessage(t("translator.voice_speak_now"))
 
     def _stop_recording(self) -> None:
         self._recording = False
-        self.voice_btn.setText(t("translator.voice_btn_default"))
+        self.voice_btn.setChecked(False)
+        self.voice_btn.setToolTip(t("translator.voice_tooltip"))
+        self.voice_btn.setAccessibleName(t("translator.voice_tooltip"))
         try:
             raw = self._recorder.stop()
         except Exception as exc:
@@ -1817,6 +1755,7 @@ class TranslatorWindow(QMainWindow):
         self._sub_orig_seq = 0
         self._sub_tx_seq = 0
         self._sub_start_time = time.monotonic()
+        self._sub_device_name = str(self.settings.value(f"sub_{mode}_device", ""))
 
         if self._subtitle_overlay is None:
             self._subtitle_overlay = SubtitleOverlay()
@@ -1861,7 +1800,7 @@ class TranslatorWindow(QMainWindow):
         self._subtitle_overlay.reset_text()
         self._subtitle_worker = SubtitleWorker(
             self._sub_source, self._sub_target, model, self._sub_mode,
-            provider=self._translation_provider)
+            provider=self._translation_provider, device_name=self._sub_device_name)
         self._subtitle_worker.update.connect(self._on_subtitle_update)
         self._subtitle_worker.status.connect(self._on_subtitle_status)
         self._subtitle_worker.error.connect(self._on_subtitle_error)
@@ -1931,6 +1870,12 @@ class TranslatorWindow(QMainWindow):
 
     def _emit_subtitle_mode_changed(self) -> None:
         self.subtitle_mode_changed.emit(self._sub_mode or "")
+
+    def set_subtitle_device(self, mode: str, device_name: str) -> None:
+        """Persist a user-selected capture device for the next subtitle run."""
+        if mode not in {"video", "call"}:
+            return
+        self.settings.setValue(f"sub_{mode}_device", device_name)
 
     def _set_activity(self, active: bool) -> None:
         self._update_activity_indicator(active)
@@ -2069,10 +2014,7 @@ class TranslatorWindow(QMainWindow):
             self.mascot_state_requested.emit("SUCCESS")
 
     def open_language_dialog(self) -> None:
-        if not core.tesseract_available():
-            self._show_tesseract_help()
-            return
-        LanguageDownloadDialog(self).exec()
+        QMessageBox.information(self, t("translator.ocr_error_title"), "Локальный модуль EasyOCR настраивается в фоновом режиме.")
 
     # --------------------------------------------------------- экран / OCR
     def start_screen_capture(self) -> None:
@@ -2108,7 +2050,12 @@ class TranslatorWindow(QMainWindow):
             self.status.showMessage(t("translator.status_cancelled"))
             self.mascot_state_requested.emit("IDLE")
             return
-        self._run_ocr(image)
+        self._feature_usage_add("ocr")
+        self.screen_capture_requested.emit(
+            image,
+            str(self.source_lang.currentData() or "auto"),
+            str(self.target_lang.currentData() or "ru"),
+        )
 
     def open_image_file(self) -> None:
         if self._feature_usage_check("ocr", "ocr_daily"):
@@ -2122,49 +2069,17 @@ class TranslatorWindow(QMainWindow):
         if not path:
             return
         try:
-            image = Image.open(path)
+            with Image.open(path) as opened:
+                image = opened.convert("RGB")
         except Exception as exc:
             QMessageBox.warning(self, t("translator.ocr_error_title"), t("translator.ocr_image_error", error=exc))
             return
-        self._run_ocr(image)
-
-    def _run_ocr(self, image) -> None:
-        self._ocr_req += 1
         self._feature_usage_add("ocr")
-        task = OcrTask(
-            self._ocr_req,
+        self.screen_capture_requested.emit(
             image,
-            self.source_lang.currentData(),
-            self.target_lang.currentData(),
-            self._translation_provider,
+            str(self.source_lang.currentData() or "auto"),
+            str(self.target_lang.currentData() or "ru"),
         )
-        task.signals.finished.connect(self._on_ocr_done)
-        task.signals.failed.connect(self._on_ocr_failed)
-        self.status.showMessage(t("translator.ocr_recognizing"))
-        self.mascot_state_requested.emit("SCANNING")
-        self.pool.start(task)
-
-    def _on_ocr_done(self, req_id: int, text: str) -> None:
-        if req_id != self._ocr_req:
-            return
-        if not text.strip():
-            self.status.showMessage(t("translator.ocr_no_text"))
-            self.mascot_state_requested.emit("IDLE")
-            return
-        self.input_edit.setPlainText(text)
-        self.status.showMessage(t("translator.ocr_done"))
-        self.translate_now()
-
-    def _on_ocr_failed(self, req_id: int, message: str) -> None:
-        if req_id == self._ocr_req:
-            self.status.showMessage(t("translator.ocr_error"))
-            self.mascot_state_requested.emit("IDLE")
-            QMessageBox.warning(self, t("translator.tesseract_error_title"), message)
-
-    def _show_tesseract_help(self) -> None:
-        QMessageBox.information(
-            self, t("translator.ocr_no_tesseract_title"),
-            t("translator.ocr_no_tesseract"))
 
     # --------------------------------------------------------- завершение
     def closeEvent(self, event):

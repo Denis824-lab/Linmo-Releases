@@ -141,6 +141,7 @@ DEFAULT_SECTIONS: tuple[SidebarSection, ...] = (
     SidebarSection("subtitles", "sidebar.subtitles", "📺", icon_path=str(ICONS_DIR / "Субтитры.svg")),
     SidebarSection("screen", "sidebar.screen", "🖥", icon_path=str(ICONS_DIR / "Скриншот.svg")),
     SidebarSection("documents", "sidebar.documents", "📄", icon_path=str(ICONS_DIR / "Документы.svg")),
+    SidebarSection("offline", "sidebar.offline", "◉", icon_path=str(ICONS_DIR / "оффлайн.svg")),
     SidebarSection("history", "sidebar.history", "📚", icon_path=str(ICONS_DIR / "История.svg")),
     SidebarSection("settings", "sidebar.settings", "⚙", icon_path=str(ICONS_DIR / "Настройки.svg")),
     SidebarSection("account", "sidebar.account", "👤", icon_path=str(ICONS_DIR / "Аккаунт.svg")),
@@ -161,6 +162,7 @@ class Sidebar(QFrame):
 
     BUTTON_WIDTH = 208
     BUTTON_HEIGHT = 44
+    COMPACT_WIDTH = 60
     ICON_FONT_PX = 24
     LABEL_FONT_PX = 13
 
@@ -172,6 +174,7 @@ class Sidebar(QFrame):
         super().__init__(parent)
         self.setObjectName("sidebar")
         self.setFixedWidth(self.BUTTON_WIDTH + 16)
+        self._compact = False
 
         self._buttons: dict[str, QToolButton] = {}
         self._sections: dict[str, SidebarSection] = {section.section_id: section for section in sections}
@@ -204,6 +207,30 @@ class Sidebar(QFrame):
 
         if main:
             self.set_current(main[0].section_id)
+
+    def set_compact(self, compact: bool) -> None:
+        """Switch between labelled desktop navigation and icon-only navigation."""
+        compact = bool(compact)
+        if compact == self._compact:
+            return
+        self._compact = compact
+        self.setFixedWidth(self.COMPACT_WIDTH if compact else self.BUTTON_WIDTH + 16)
+        for section_id, button in self._buttons.items():
+            button.setFixedSize(
+                self.COMPACT_WIDTH - 16 if compact else self.BUTTON_WIDTH,
+                self.BUTTON_HEIGHT,
+            )
+            layout = button.layout()
+            if isinstance(layout, QHBoxLayout):
+                layout.setContentsMargins(0 if compact else 12, 0, 0 if compact else 12, 0)
+                layout.setSpacing(0 if compact else 12)
+            label = button.findChild(QLabel, "sidebar_label")
+            if label is not None:
+                label.setVisible(not compact)
+            button.setToolTip(t(self._sections[section_id].label))
+
+    def is_compact(self) -> bool:
+        return self._compact
 
     def _add_section(
         self, section: SidebarSection, button_id: int, layout: QVBoxLayout

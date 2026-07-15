@@ -1,0 +1,16 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /licenses/{document=**} { allow read, write: if false; }
+    match /devices/{document=**} { allow read, write: if false; }
+    match /trial_devices/{document=**} { allow read, write: if false; }
+    match /beta_enrollments/{document=**} { allow read, write: if false; }
+    match /email_codes/{document=**} { allow read, write: if false; }
+    match /email_budget/{document=**} { allow read, write: if false; }
+    match /email_rate_recipients/{document=**} { allow read, write: if false; }
+    match /email_rate_devices/{document=**} { allow read, write: if false; }
+    match /email_rate_users/{document=**} { allow read, write: if false; }
+    match /trusted_login_devices/{document=**} { allow read, write: if false; }
+    match /users/{userId}/{document=**} { allow read, write: if request.auth != null && request.auth.uid == userId; }
+  }
+}

@@ -1,4 +1,8 @@
-"""Trial-логика: 180 дней бесплатно, привязка к hardware fingerprint."""
+"""Legacy local trial helpers.
+
+New beta builds use :mod:`lingo.account.entitlement`; keeping these helpers
+only preserves migrations for already-issued local licenses.
+"""
 
 from __future__ import annotations
 
@@ -12,7 +16,7 @@ from lingo.core.logging import get_logger
 
 logger = get_logger(__name__)
 
-TRIAL_DAYS = 180
+TRIAL_DAYS = 90
 _TRIAL_DB = os.path.join(os.environ.get("LOCALAPPDATA", ""), "Lingo", "trial_hwids.json")
 
 

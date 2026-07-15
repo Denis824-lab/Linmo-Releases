@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QPushButton,
     QScrollArea,
+    QSizePolicy,
     QVBoxLayout,
     QWidget,
 )
@@ -85,7 +86,8 @@ class HistoryPage(QWidget):
         self.search_input = QLineEdit()
         self.search_input.setObjectName("history_search")
         self.search_input.setPlaceholderText(t("history.search_placeholder"))
-        self.search_input.setFixedWidth(260)
+        self.search_input.setMinimumWidth(150)
+        self.search_input.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self.search_input.textChanged.connect(self._load_list)
         header.addWidget(self.search_input)
 

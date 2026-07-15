@@ -16,18 +16,24 @@ from lingo.core.logging import get_logger
 
 logger = get_logger(__name__)
 
-_CACHE_KEY = "hw_fingerprint"
+_CACHE_KEY = "hw_fingerprint_v2"
+_FINGERPRINT_VERSION = "lingo-device-v2"
 
 
-def _run_wmic(cmd: str) -> str:
-    """Запустить wmic-команду и вернуть первый непустой результат."""
+def _run_wmic(cmd: str, header: str) -> str:
+    """Run a WMI query and discard its header/empty values.
+
+    WMIC is deprecated but still present on many supported Windows installs;
+    the fallback is intentionally stable rather than silently changing a
+    customer's device identity after an OS update.
+    """
     try:
         result = subprocess.run(
             cmd, capture_output=True, text=True, timeout=5, creationflags=0x08000000
         )
         for line in result.stdout.strip().splitlines():
             line = line.strip()
-            if line:
+            if line and line.lower() != header.lower() and line.lower() not in {"none", "unknown"}:
                 return line
     except Exception:
         logger.debug("wmic failed: %s", cmd)
@@ -38,15 +44,15 @@ def _compute_fingerprint() -> str:
     """Собрать hardware-идентификаторы и хешировать."""
     parts: list[str] = []
 
-    cpu_id = _run_wmic("wmic cpu get ProcessorId")
+    cpu_id = _run_wmic("wmic cpu get ProcessorId", "ProcessorId")
     if cpu_id:
         parts.append(cpu_id)
 
-    board_uuid = _run_wmic("wmic baseboard get SerialNumber")
+    board_uuid = _run_wmic("wmic baseboard get SerialNumber", "SerialNumber")
     if board_uuid:
         parts.append(board_uuid)
 
-    disk_serial = _run_wmic("wmic diskdrive get SerialNumber")
+    disk_serial = _run_wmic("wmic diskdrive get SerialNumber", "SerialNumber")
     if disk_serial:
         parts.append(disk_serial)
 
@@ -55,7 +61,7 @@ def _compute_fingerprint() -> str:
         mac = str(__import__("uuid").getnode())
         parts = [node, mac]
 
-    raw = "|".join(parts)
+    raw = _FINGERPRINT_VERSION + "|" + "|".join(sorted(parts))
     return hashlib.sha256(raw.encode()).hexdigest()
 
 

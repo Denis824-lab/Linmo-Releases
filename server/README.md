@@ -1,37 +1,16 @@
-# Lingo Server (Firebase)
+# Lingo Firebase Spark beta
 
-## Setup
-1. Create Firebase project `lingo-app` (console.firebase.google.com).
-2. Auth → Sign-in method: включить Email/Password, Google, Facebook, Apple.
-3. Firestore Database → Create (test mode, ближайшая локация).
-4. Deploy Cloud Functions:
-   ```bash
-   cd server/functions && npm install
-   firebase deploy --only functions
-   ```
-5. Env vars:
-   ```bash
-   firebase functions:config:set master.secret="..." stripe.secret_key="sk_..." stripe.webhook_secret="whsec_..."
-   ```
+`server/firebase.json` intentionally deploys **only Firestore Rules**.
+Firebase Functions are not part of the beta architecture: they require Blaze
+and must not be deployed, configured or called by the desktop client.
 
-## Payments
-- **ЮKassa (РФ):** регистрация на yookassa.ru, webhook `https://us-central1-lingo-app.cloudfunctions.net/yukassaWebhook`.
-- **Stripe (междунар.):** ключи на stripe.com, webhook `…/stripeWebhook`. Тест: `stripe listen --forward-to …/stripeWebhook`.
+Deploy the rules with the Firebase **Project ID** (not the display name):
 
-## Firestore Rules
-```javascript
-rules_version = '2';
-service cloud.firestore {
-  match /databases/{database}/documents {
-    match /users/{userId}/{document=**} {
-      allow read, write: if request.auth != null && request.auth.uid == userId;
-    }
-    match /hwids/{hwid} {
-      allow read: if request.auth != null;
-      allow write: if request.auth != null && !resource.data.exists();
-    }
-  }
-}
+```powershell
+firebase deploy --only firestore:rules --project lingo-production-da31c
 ```
 
-Functions shell: `firebase functions:shell`.
+The `functions/` folder is retained solely as historical reference for the
+future entitlement design. Do not run `npm install` there and do not deploy it
+for beta. The commercial backend will instead be an independent Docker service
+on the owner's VPS; see `docs/BETA_LAUNCH_RU.md`.

@@ -6,12 +6,19 @@
 - Facebook OAuth
 - Apple Sign-In
 
-При отсутствии Firebase-конфига работает в mock-режиме.
+Mock-режим допустим только при явно установленной переменной окружения
+``LINGO_ALLOW_MOCK_AUTH=1``. Beta/production никогда не создают фиктивный
+аккаунт: это скрывало ошибки конфигурации и позволяло получить trial без
+настоящей учётной записи.
 """
 
 from __future__ import annotations
 
+import base64
+import hashlib
 import json
+import os
+import secrets
 import time
 import urllib.parse
 import webbrowser
@@ -42,7 +49,10 @@ _PROVIDER_MAP = {
 
 def _get_config() -> dict:
     try:
-        from lingo.config import secrets_example as cfg
+        try:
+            from lingo.config import secrets as cfg
+        except ImportError:
+            from lingo.config import secrets_example as cfg
         return {
             "api_key": getattr(cfg, "FIREBASE_API_KEY", ""),
             "auth_domain": getattr(cfg, "FIREBASE_AUTH_DOMAIN", ""),
@@ -52,13 +62,17 @@ def _get_config() -> dict:
             "facebook_app_id": getattr(cfg, "FACEBOOK_APP_ID", ""),
             "facebook_app_secret": getattr(cfg, "FACEBOOK_APP_SECRET", ""),
             "apple_client_id": getattr(cfg, "APPLE_CLIENT_ID", ""),
+            "website_url": getattr(cfg, "APP_WEBSITE_URL", ""),
+            "environment": getattr(cfg, "APP_ENV", "development"),
+            "functions_region": getattr(cfg, "FIREBASE_FUNCTIONS_REGION", "us-central1"),
         }
     except Exception:
         return {
             "api_key": "", "auth_domain": "", "project_id": "",
             "google_client_id": "", "google_client_secret": "",
             "facebook_app_id": "", "facebook_app_secret": "",
-            "apple_client_id": "",
+            "apple_client_id": "", "website_url": "",
+            "environment": "development", "functions_region": "us-central1",
         }
 
 
@@ -66,7 +80,23 @@ class AuthClient:
     def __init__(self) -> None:
         self._config = _get_config()
         self._api_key = self._config.get("api_key", "")
-        self._is_mock = not self._api_key
+        self._environment = str(self._config.get("environment", "development")).lower()
+        self._is_mock = (
+            not self._api_key
+            and self._environment == "development"
+            and os.environ.get("LINGO_ALLOW_MOCK_AUTH") == "1"
+        )
+
+    @property
+    def is_configured(self) -> bool:
+        """Whether this client can authenticate against a real Firebase project."""
+        return bool(self._api_key and self._config.get("project_id") and self._config.get("auth_domain"))
+
+    @property
+    def configuration_error(self) -> str:
+        if self.is_configured or self.is_mock:
+            return ""
+        return "Firebase is not configured for this build. Contact Lingo support."
 
     @property
     def is_mock(self) -> bool:
@@ -87,6 +117,10 @@ class AuthClient:
         except requests.RequestException as e:
             logger.error("Firebase request failed: %s", e)
             return {"error": "NETWORK_ERROR"}
+
+    def _firebase_get(self, endpoint: str, data: dict) -> dict | None:
+        """POST Firebase endpoints whose semantic operation is a lookup."""
+        return self._firebase_post(endpoint, data)
 
     # ── Email/Password ────────────────────────────────────────────
 
@@ -126,7 +160,7 @@ class AuthClient:
         result = self._firebase_post("signUp", data)
         if result is None or "error" in result:
             error = result.get("error", {}) if result else {}
-            msg = error.get("message", "") if isinstance(error, dict) else ""
+            msg = error.get("message", "") if isinstance(error, dict) else str(error)
             if msg == "EMAIL_EXISTS":
                 return {"error": "EMAIL_EXISTS"}
             return None
@@ -142,30 +176,40 @@ class AuthClient:
         logger.info("Registration success: %s", email)
         return user
 
-    def send_verification_code(self, email: str) -> bool:
+    def send_email_verification(self) -> bool:
+        """Ask Firebase Auth to send its standard verification-link email.
+
+        The Spark beta intentionally does not call a custom mail backend.  The
+        ID token identifies the newly registered user, while Firebase keeps
+        delivery, abuse controls and the verification action server-side.
+        """
         if self._is_mock:
-            logger.info("Mock verification code sent to %s", email)
             return True
-        data = {
-            "requestType": "VERIFY_EMAIL",
-            "idToken": self._get_id_token() or "",
-        }
-        result = self._firebase_post("sendOobCode", data)
+        token = self._get_id_token()
+        if not token:
+            return False
+        payload: dict[str, str] = {"requestType": "VERIFY_EMAIL", "idToken": token}
+        website_url = str(self._config.get("website_url", "")).strip()
+        if website_url:
+            payload["continueUrl"] = website_url
+        result = self._firebase_post("sendOobCode", payload)
         return result is not None and "error" not in result
 
-    def verify_email_code(self, email: str, code: str) -> bool:
+    def is_email_verified(self) -> bool:
+        """Refresh and read the authoritative Firebase email-verification state."""
         if self._is_mock:
-            logger.info("Mock verification code %s accepted", code)
-            return len(code) == 6 and code.isdigit()
-        tokens = load_tokens()
-        if not tokens or "idToken" not in tokens:
+            return True
+        token = self._get_id_token()
+        if not token:
             return False
-        data = {
-            "idToken": tokens["idToken"],
-            "email": email,
-            "returnSecureToken": True,
-        }
-        result = self._firebase_post("update", data)
+        result = self._firebase_get("lookup", {"idToken": token})
+        users = result.get("users", []) if result else []
+        return bool(users and users[0].get("emailVerified"))
+
+    def send_password_reset(self, email: str) -> bool:
+        if self._is_mock:
+            return True
+        result = self._firebase_post("sendOobCode", {"requestType": "PASSWORD_RESET", "email": email})
         return result is not None and "error" not in result
 
     # ── OAuth ─────────────────────────────────────────────────────
@@ -186,7 +230,8 @@ class AuthClient:
         port = self._find_free_port()
         redirect_uri = f"http://localhost:{port}"
 
-        auth_url = self._build_oauth_url(provider_id, redirect_uri)
+        verifier = secrets.token_urlsafe(64) if provider_id == "google.com" else ""
+        auth_url = self._build_oauth_url(provider_id, redirect_uri, verifier)
         if not auth_url:
             return None
 
@@ -197,15 +242,17 @@ class AuthClient:
 
         webbrowser.open(auth_url)
         server.wait_for_code(timeout=120)
+        server.shutdown()
+        server.server_close()
 
         code = server_result.get("code")
         if not code:
             logger.warning("OAuth flow cancelled or timed out for %s", provider_id)
             return None
 
-        return self._exchange_oauth_code(provider_id, code, redirect_uri)
+        return self._exchange_oauth_code(provider_id, code, redirect_uri, verifier)
 
-    def _build_oauth_url(self, provider_id: str, redirect_uri: str) -> str | None:
+    def _build_oauth_url(self, provider_id: str, redirect_uri: str, verifier: str = "") -> str | None:
         if provider_id == "google.com":
             client_id = self._config.get("google_client_id", "")
             if not client_id:
@@ -218,6 +265,9 @@ class AuthClient:
                 "scope": "openid email profile",
                 "prompt": "select_account",
             }
+            if verifier:
+                challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode("ascii")).digest()).rstrip(b"=").decode("ascii")
+                params.update({"code_challenge": challenge, "code_challenge_method": "S256"})
             return "https://accounts.google.com/o/oauth2/auth?" + urllib.parse.urlencode(params)
 
         if provider_id == "facebook.com":
@@ -249,8 +299,8 @@ class AuthClient:
 
         return None
 
-    def _exchange_oauth_code(self, provider_id: str, code: str, redirect_uri: str) -> dict | None:
-        token_data = self._exchange_code_for_token(provider_id, code, redirect_uri)
+    def _exchange_oauth_code(self, provider_id: str, code: str, redirect_uri: str, verifier: str = "") -> dict | None:
+        token_data = self._exchange_code_for_token(provider_id, code, redirect_uri, verifier)
         if not token_data:
             return None
 
@@ -282,18 +332,18 @@ class AuthClient:
         logger.info("OAuth login success: %s via %s", email, provider_id)
         return user
 
-    def _exchange_code_for_token(self, provider_id: str, code: str, redirect_uri: str) -> dict | None:
+    def _exchange_code_for_token(self, provider_id: str, code: str, redirect_uri: str, verifier: str = "") -> dict | None:
         if provider_id == "google.com":
             client_id = self._config.get("google_client_id", "")
-            client_secret = self._config.get("google_client_secret", "")
             token_url = "https://oauth2.googleapis.com/token"
             data = {
                 "code": code,
                 "client_id": client_id,
-                "client_secret": client_secret,
                 "redirect_uri": redirect_uri,
                 "grant_type": "authorization_code",
             }
+            if verifier:
+                data["code_verifier"] = verifier
         elif provider_id == "facebook.com":
             app_id = self._config.get("facebook_app_id", "")
             app_secret = self._config.get("facebook_app_secret", "")
@@ -356,6 +406,12 @@ class AuthClient:
             return tokens.get("idToken")
         return self._refresh_token()
 
+    def get_id_token(self) -> str | None:
+        """Return a current Firebase ID token for authenticated app services."""
+        if self._is_mock:
+            return None
+        return self._get_id_token()
+
     # ── Session management ────────────────────────────────────────
 
     def logout(self) -> None:
@@ -390,18 +446,14 @@ class AuthClient:
         return {"uid": f"uid_{hash(email) % 100000}", "email": email}
 
 
-class _OAuthServer(BaseHTTPRequestHandler):
-    def __init__(self, port: int, result: dict, *args, **kwargs):
-        self._result = result
-        self._port = port
-        super().__init__(*args, **kwargs)
-
+class _OAuthCallbackHandler(BaseHTTPRequestHandler):
     def do_GET(self):
         parsed = urllib.parse.urlparse(self.path)
         params = urllib.parse.parse_qs(parsed.query)
         code = params.get("code", [None])[0]
         if code:
-            self._result["code"] = code
+            self.server.result["code"] = code  # type: ignore[attr-defined]
+            self.server.completed.set()  # type: ignore[attr-defined]
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.end_headers()
@@ -414,7 +466,14 @@ class _OAuthServer(BaseHTTPRequestHandler):
     def log_message(self, format, *args):
         pass
 
+
+class _OAuthServer(HTTPServer):
+    """Small loopback callback server for OAuth native-app flow."""
+    def __init__(self, port: int, result: dict):
+        from threading import Event
+        self.result = result
+        self.completed = Event()
+        super().__init__(("127.0.0.1", port), _OAuthCallbackHandler)
+
     def wait_for_code(self, timeout: int = 120) -> None:
-        start = time.time()
-        while not self._result.get("code") and time.time() - start < timeout:
-            time.sleep(0.1)
+        self.completed.wait(timeout)

@@ -8,7 +8,15 @@ echo ============================================================
 echo.
 
 set ICON=
+set TESSERACT_ARGS=
 if exist "%~dp0icon.ico" set ICON=--icon "%~dp0icon.ico"
+if exist "%~dp0runtime\tesseract\tesseract.exe" set TESSERACT_ARGS=--add-binary "%~dp0runtime\tesseract\*;runtime\tesseract"
+if not exist "%~dp0runtime\tesseract\tesseract.exe" (
+    echo [OCR] Staging the local Tesseract runtime...
+    "%~dp0venv\Scripts\python.exe" "%~dp0tools\stage_tesseract_runtime.py"
+    if errorlevel 1 exit /b 1
+    set TESSERACT_ARGS=--add-binary "%~dp0runtime\tesseract\*;runtime\tesseract"
+)
 if not exist "%~dp0icon.ico" (
     echo [подсказка] Файл icon.ico не найден - exe будет со стандартной иконкой.
     echo            Нарисуйте icon.png и запустите "Сделать иконку.bat".
@@ -28,6 +36,7 @@ echo [3/3] Сборка EXE...
     --name "Lingo" ^
     %ICON% ^
     --collect-all keyboard ^
+    %TESSERACT_ARGS% ^
     --add-data "%~dp0assets;assets" ^
     --distpath "%~dp0dist" ^
     --workpath "%~dp0build" ^

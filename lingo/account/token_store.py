@@ -7,6 +7,8 @@
 from __future__ import annotations
 
 import json
+import secrets
+import uuid
 
 from lingo.core.logging import get_logger
 
@@ -15,6 +17,8 @@ logger = get_logger(__name__)
 _SERVICE_NAME = "Lingo"
 _USER_KEY = "auth_user"
 _TOKENS_KEY = "auth_tokens"
+_DEVICE_ID_KEY = "device_installation_id"
+_DEVICE_TRUST_SERVICE = "Lingo.DeviceTrust"
 
 
 def _get_keyring():
@@ -99,3 +103,37 @@ def clear_tokens() -> None:
     s.remove(_USER_KEY)
     s.remove(_TOKENS_KEY)
     logger.info("Tokens cleared")
+
+
+def get_device_identity(user_id: str) -> tuple[str, str]:
+    """Return a stable installation ID and a per-account secret device token.
+
+    The public installation ID lives in QSettings; the bearer token is kept
+    only in the OS keyring (DPAPI on Windows). If keyring is unavailable, a
+    fresh in-memory token deliberately disables persistent device trust rather
+    than writing a secret to plain settings.
+    """
+    from PySide6.QtCore import QSettings
+
+    settings = QSettings("Lingo", "Lingo")
+    device_id = str(settings.value(_DEVICE_ID_KEY, ""))
+    if not device_id:
+        device_id = uuid.uuid4().hex
+        settings.setValue(_DEVICE_ID_KEY, device_id)
+
+    key_name = f"{user_id}:{device_id}"
+    kr = _get_keyring()
+    if kr is not None:
+        try:
+            token = kr.get_password(_DEVICE_TRUST_SERVICE, key_name)
+            if token:
+                return device_id, token
+            token = secrets.token_urlsafe(32)
+            kr.set_password(_DEVICE_TRUST_SERVICE, key_name, token)
+            return device_id, token
+        except Exception as exc:
+            logger.warning("Device trust keyring unavailable: %s", exc)
+
+    # This token lasts only for the current process. A subsequent login will
+    # require a code, which is preferable to weakening device-token storage.
+    return device_id, secrets.token_urlsafe(32)

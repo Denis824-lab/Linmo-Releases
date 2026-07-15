@@ -17,7 +17,8 @@ from PySide6.QtWidgets import (
 
 from lingo.account.auth import AuthClient
 from lingo.account.license import License, days_remaining, license_type_label, load_license
-from lingo.account.trial import get_trial_info, is_trial_available, start_trial
+from lingo.account.trial import get_trial_info
+from lingo.config.release import is_beta_build
 from lingo.i18n import t
 from lingo.ui.theme import get_palette
 
@@ -29,7 +30,7 @@ def _load_pricing() -> dict:
         with open(_PRICING_PATH, "r", encoding="utf-8") as f:
             return json.load(f)
     except Exception:
-        return {"trial_days": 180, "tiers": []}
+        return {"trial_days": 90, "tiers": []}
 
 
 class AccountPage(QWidget):
@@ -93,9 +94,17 @@ class AccountPage(QWidget):
         card_lay.addWidget(QLabel(f"📧 {email}", card))
 
         lic = load_license()
-        if lic and lic.type != "none":
+        if is_beta_build():
+            beta_note = QLabel(t("account.beta_access_active"), card)
+            beta_note.setWordWrap(True)
+            card_lay.addWidget(beta_note)
+        elif lic and lic.type != "none":
             type_key = license_type_label(lic)
             card_lay.addWidget(QLabel(f"{t('account.license_type')}: {t(type_key)}"))
+            if lic.type == "beta" and is_beta_build():
+                beta_note = QLabel("Beta-доступ активен: все функции бесплатны. Ваш 90-дневный trial начнётся после официального релиза.", card)
+                beta_note.setWordWrap(True)
+                card_lay.addWidget(beta_note)
             if lic.type == "trial":
                 info = get_trial_info(lic)
                 card_lay.addWidget(QLabel(
@@ -165,7 +174,7 @@ class AccountPage(QWidget):
 
     def _on_login(self) -> None:
         from lingo.ui.dialogs.login_dialog import LoginDialog
-        dlg = LoginDialog(self._auth, self)
+        dlg = LoginDialog(self._auth, parent=self)
         if dlg.exec() == LoginDialog.DialogCode.Accepted:
             self._refresh()
 
@@ -196,9 +205,7 @@ class AccountPage(QWidget):
 
     def _on_master_key(self) -> None:
         from lingo.ui.dialogs.master_key_dialog import MasterKeyDialog
-        user = self._auth.current_user()
-        user_id = user.get("uid", "local") if user else "local"
-        dlg = MasterKeyDialog(user_id=user_id, parent=self)
+        dlg = MasterKeyDialog(auth=self._auth, parent=self)
         if dlg.exec() == MasterKeyDialog.DialogCode.Accepted:
             self._refresh()
 

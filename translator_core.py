@@ -3,7 +3,7 @@
 
 Здесь собрана вся "тяжёлая" логика, не связанная с окном программы:
   * перевод текста (онлайн, через сервис Google);
-  * распознавание текста с картинки/экрана (OCR через Tesseract).
+  * распознавание текста с картинки/экрана (Windows OCR + EasyOCR).
 
 Окно (main.py) вызывает эти функции в фоновом потоке, поэтому интерфейс
 не зависает, даже если перевод занимает секунду-две.
@@ -60,21 +60,12 @@ LANGUAGES: dict[str, str] = {
 AUTO_LABEL = "Определить автоматически"
 AUTO_CODE = "auto"
 
-# Соответствие наших кодов языков кодам Tesseract (для OCR).
-# Tesseract использует трёхбуквенные коды и требует отдельно установленных
-# языковых пакетов (по умолчанию ставится только английский — eng).
-_TESS_LANGS: dict[str, str] = {
-    "en": "eng", "ru": "rus", "es": "spa", "de": "deu", "fr": "fra",
-    "zh-CN": "chi_sim", "ja": "jpn", "ko": "kor", "it": "ita", "pt": "por",
-    "ar": "ara", "tr": "tur", "pl": "pol", "uk": "ukr", "hi": "hin",
-    "nl": "nld", "el": "ell", "iw": "heb", "vi": "vie", "th": "tha",
-    "id": "ind", "cs": "ces", "sv": "swe", "fi": "fin", "no": "nor",
-    "da": "dan", "ro": "ron", "hu": "hun", "kk": "kaz", "ka": "kat",
-    "hy": "hye", "az": "aze",
-}
-
 # Лимит символов на один запрос к сервису перевода. Длинный текст режем на
 # части, чтобы не получить ошибку.
+APP_DATA_DIR = os.path.join(
+    os.environ.get("LOCALAPPDATA", os.path.expanduser("~")), "TranslatorApp"
+)
+
 _CHUNK_LIMIT = 4500
 
 
@@ -135,180 +126,16 @@ def translate(text: str, source_code: str, target_code: str) -> str:
 # ==========================================================================
 #  РАСПОЗНАВАНИЕ ТЕКСТА С КАРТИНКИ (OCR)
 # ==========================================================================
-import pytesseract  # noqa: E402  (импорт после, чтобы перевод работал и без OCR)
-
-_tess_configured = False
-
-
-def _configure_tesseract() -> None:
-    """Найти tesseract.exe и сообщить о нём библиотеке pytesseract.
-
-    На Windows Tesseract обычно ставится в Program Files и не попадает в PATH,
-    поэтому проверяем типичные пути вручную.
-    """
-    global _tess_configured
-    if _tess_configured:
-        return
-
-    cmd = shutil.which("tesseract")
-    if not cmd:
-        candidates = [
-            r"C:\Program Files\Tesseract-OCR\tesseract.exe",
-            r"C:\Program Files (x86)\Tesseract-OCR\tesseract.exe",
-            os.path.expandvars(r"%LOCALAPPDATA%\Programs\Tesseract-OCR\tesseract.exe"),
-            os.path.expandvars(r"%USERPROFILE%\AppData\Local\Programs\Tesseract-OCR\tesseract.exe"),
-        ]
-        for path in candidates:
-            if os.path.exists(path):
-                cmd = path
-                break
-
-    if cmd:
-        pytesseract.pytesseract.tesseract_cmd = cmd
-    _tess_configured = True
-
-
-def tesseract_available() -> bool:
-    """Проверить, установлен ли Tesseract в системе."""
-    _configure_tesseract()
-    try:
-        pytesseract.get_tesseract_version()
-        return True
-    except Exception:
-        return False
-
-
-# --------------------------------------------------------------------------
-# Наша собственная папка с языками распознавания.
-# Кладём языковые файлы сюда (в профиль пользователя), чтобы не нужны были
-# права администратора для записи в Program Files.
-# --------------------------------------------------------------------------
-import urllib.request  # noqa: E402
-
-# Латинское имя папки важно: Tesseract некорректно работает с путями,
-# содержащими кириллицу, поэтому служебные файлы храним в ASCII-папке.
-APP_DATA_DIR = os.path.join(
-    os.environ.get("LOCALAPPDATA", os.path.expanduser("~")), "TranslatorApp"
-)
-USER_TESSDATA_DIR = os.path.join(APP_DATA_DIR, "tessdata")
-
-# Откуда качаем языковые файлы (быстрый и компактный вариант от разработчиков).
-_TESSDATA_URL = "https://github.com/tesseract-ocr/tessdata_fast/raw/main/{code}.traineddata"
-
-# Обратная карта: код Tesseract -> наш код языка (для подписей в окне).
-_TESS_TO_OURS = {tess: ours for ours, tess in _TESS_LANGS.items()}
-
-
-def _system_tessdata_dir() -> str | None:
-    """Где лежит tessdata установленного Tesseract (рядом с tesseract.exe)."""
-    _configure_tesseract()
-    cmd = pytesseract.pytesseract.tesseract_cmd
-    if cmd and os.path.exists(cmd):
-        candidate = os.path.join(os.path.dirname(cmd), "tessdata")
-        if os.path.isdir(candidate):
-            return candidate
-    return None
-
-
-def ensure_user_tessdata() -> str:
-    """Создать нашу папку языков и при первом запуске скопировать туда
-    базовые файлы (английский и определение ориентации) из системного
-    Tesseract. Возвращает путь к нашей папке.
-    """
-    os.makedirs(USER_TESSDATA_DIR, exist_ok=True)
-    system = _system_tessdata_dir()
-    if system:
-        for base in ("eng.traineddata", "osd.traineddata"):
-            src = os.path.join(system, base)
-            dst = os.path.join(USER_TESSDATA_DIR, base)
-            if os.path.exists(src) and not os.path.exists(dst):
-                try:
-                    shutil.copyfile(src, dst)
-                except Exception:
-                    pass
-    # Указываем Tesseract на нашу папку через переменную окружения —
-    # это надёжнее флага --tessdata-dir (нет проблем с кавычками и пробелами).
-    os.environ["TESSDATA_PREFIX"] = USER_TESSDATA_DIR
-    return USER_TESSDATA_DIR
-
-
-def installed_ocr_languages() -> set[str]:
-    """Языки, доступные для распознавания (по файлам в нашей папке)."""
-    ensure_user_tessdata()
-    result = set()
-    for name in os.listdir(USER_TESSDATA_DIR):
-        if name.endswith(".traineddata"):
-            result.add(name[: -len(".traineddata")])
-    return result
-
-
-def downloadable_languages() -> list[tuple[str, str, str]]:
-    """Языки, которые можно скачать для распознавания.
-
-    Возвращает список (название, наш_код, код_tesseract), отсортированный
-    как в списке LANGUAGES.
-    """
-    items = []
-    for name, code in LANGUAGES.items():
-        tess = _TESS_LANGS.get(code)
-        if tess:
-            items.append((name, code, tess))
-    return items
-
-
-def is_language_downloaded(tess_code: str) -> bool:
-    return os.path.exists(os.path.join(USER_TESSDATA_DIR, f"{tess_code}.traineddata"))
-
-
-def download_language(tess_code: str, progress=None) -> None:
-    """Скачать языковой файл для распознавания в нашу папку.
-
-    progress — необязательная функция progress(downloaded_bytes, total_bytes).
-    """
-    ensure_user_tessdata()
-    url = _TESSDATA_URL.format(code=tess_code)
-    dst = os.path.join(USER_TESSDATA_DIR, f"{tess_code}.traineddata")
-    tmp = dst + ".part"
-
-    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
-    with urllib.request.urlopen(req, timeout=60) as response:
-        total = int(response.headers.get("Content-Length", 0))
-        downloaded = 0
-        with open(tmp, "wb") as out:
-            while True:
-                block = response.read(65536)
-                if not block:
-                    break
-                out.write(block)
-                downloaded += len(block)
-                if progress:
-                    progress(downloaded, total)
-    os.replace(tmp, dst)
-
-
 def ocr_image(image, source_code: str = AUTO_CODE) -> str:
     """Распознать текст на картинке (PIL.Image).
 
     source_code — выбранный язык-источник. Если "auto", используем все
     скачанные языки сразу.
     """
-    ensure_user_tessdata()  # создаёт папку и выставляет TESSDATA_PREFIX
-    available = installed_ocr_languages()
-
-    if source_code == AUTO_CODE:
-        wanted = sorted(available) or ["eng"]
-        lang = "+".join(wanted)
-    else:
-        tess_code = _TESS_LANGS.get(source_code, "eng")
-        if tess_code in available:
-            lang = tess_code
-        elif "eng" in available:
-            lang = "eng"
-        else:
-            lang = sorted(available)[0] if available else "eng"
-
-    text = pytesseract.image_to_string(image, lang=lang)
-    return text.strip()
+    # Import lazily to avoid a circular dependency during image-pipeline startup.
+    from lingo.core.image_translator import ocr_from_pil
+    words = ocr_from_pil(image)
+    return "\n".join(str(word.get("text", "")).strip() for word in words if word.get("text")).strip()
 
 
 # ==========================================================================

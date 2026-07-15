@@ -12,7 +12,9 @@ venv/
 # Build / obfuscation artifacts
 dist/
 build/
+release/
 obfuscated/
+runtime/tesseract/
 *.spec
 
 # Local secrets (шаблон secrets_example.py — коммитим, реальный secrets.py — нет)
@@ -22,6 +24,36 @@ lingo/config/secrets.py
 tmp/
 tmp_output.png
 test_images/output/
+debug_ocr_input.png
+.pytest_cache/
+.coverage
+htmlcov/
+coverage.xml
+
+# Local runtime data and diagnostic exports
+*.sqlite
+*.sqlite3
+*.db-journal
+lingo-beta-report*.zip
+
+# Node / Firebase local state
+node_modules/
+server/functions/node_modules/
+.firebase/
+firebase-debug.log
+firebase-debug.*.log
+.runtimeconfig.json
+server/functions/.runtimeconfig.json
+
+# Environment files and credentials (keep examples/templates in Git)
+.env
+.env.*
+!.env.example
+!.env.*.example
+serviceAccountKey.json
+firebase-adminsdk-*.json
+*.pem
+*.key
 
 # IDE / OS
 .vscode/

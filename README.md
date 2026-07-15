@@ -1,14 +1,24 @@
 # Lingo
 
+## Beta-тестирование
+
+Полная инструкция по подключению Firebase Spark, сайта, Windows-клиента
+и запуску бесплатного beta-теста находится в
+[docs/BETA_LAUNCH_RU.md](docs/BETA_LAUNCH_RU.md).
+
+Во время beta Lingo бесплатен для подтверждённых Firebase-аккаунтов и не
+использует Firebase Functions, Blaze, SMTP или trial. Перед коммерческим
+релизом backend будет перенесён на независимый VPS, после чего включатся
+90-дневный trial и подписки.
+
 ## English
 
 **Lingo** is a high-performance AI-powered translator for Windows, designed for instant screen OCR, document translation, and real-time captions in voice calls. 
 
 Built with an optimized architecture, the software offloads heavy translation to fast cloud services, ensuring maximum system performance and zero lag.
 
-### 💎 Subscription & Pricing
-Lingo is a premium software available via commercial subscription. New users can take advantage of an exclusive introductory offer:
-* **6-month free trial** with full premium access upon first registration.
+### 💎 Open Beta
+Lingo is currently available as a free open beta for Windows. Create a Firebase account, verify your email, and use all beta features without starting a future trial.
 
 ### 🔥 Key Features
 * **Screen OCR Translation** — Instantly capture and translate text from any selected area on your screen.
@@ -26,9 +36,8 @@ Lingo is a premium software available via commercial subscription. New users can
 
 Приложение спроектировано на базе оптимизированной архитектуры: перевод выполняется через быстрые облачные сервисы, что гарантирует максимальное быстродействие и отсутствие нагрузки на систему.
 
-### 💎 Условия подписки
-Программа распространяется по коммерческой подписке. Для новых пользователей действует эксклюзивный ознакомительный период:
-* **6 месяцев бесплатного премиум-триала** при первой регистрации.
+### 💎 Открытая beta
+Сейчас Lingo доступен как бесплатная открытая beta для Windows. Создайте Firebase-аккаунт, подтвердите email и используйте все функции beta без запуска будущего пробного периода.
 
 ### 🔥 Ключевые возможности
 * **Перевод с экрана** — мгновенный захват и распознавание текста в любой выбранной области.

@@ -78,10 +78,15 @@ def build_application_qss(p: dict[str, str]) -> str:
         QLabel#page_title, QLabel#history_title, QLabel#settings_title, QLabel#account_title,
         QLabel#subtitles_title, QLabel#translator_title {{ font-size: 26px; font-weight: 700; letter-spacing: 0; }}
         QLabel#page_subtitle, QLabel#history_subtitle, QLabel#subtitles_subtitle, QLabel#translator_subtitle {{ color: {p['muted_text']}; font-size: 13px; }}
+        QLabel#update_eyebrow {{ color: {p['accent']}; font-size: 11px; font-weight: 700; letter-spacing: 1px; }}
+        QLabel#update_title {{ font-size: 24px; font-weight: 750; }}
+        QLabel#update_description, QLabel#update_notes, QLabel#update_status {{ color: {p['muted']}; font-size: 13px; line-height: 1.45; }}
+        QProgressBar#update_progress {{ border: none; background: {p['surface_alt']}; border-radius: 4px; min-height: 8px; max-height: 8px; text-align: center; }}
+        QProgressBar#update_progress::chunk {{ background: {p['accent']}; border-radius: 4px; }}
         QLabel#field_label {{ color: {p['field_label']}; font-size: 12px; font-weight: 600; }}
         QFrame#card_frame, QFrame#hover_card, QFrame#history_card, QFrame#empty_card,
         QFrame#account_card, QFrame#subtitle_mode_card, QFrame#translator_top_card,
-        QFrame#translator_editors_card, QFrame#form_card, QFrame#preview_shell {{
+        QFrame#translator_editors_card, QFrame#form_card, QFrame#preview_shell, QFrame#update_card {{
             background: {p['card']}; border: 1px solid {p['card_border']}; border-radius: 16px;
         }}
         QFrame#hover_card[hovered="true"], QFrame#history_card[hovered="true"],

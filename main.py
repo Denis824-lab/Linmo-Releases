@@ -11,14 +11,29 @@ from __future__ import annotations
 
 import logging
 import os
+from pathlib import Path
 import sys
 
+from PySide6.QtCore import QThread, QTimer, Signal
 from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QApplication
 
 from lingo.core.logging import setup_logging
 from lingo.i18n import init_i18n
 from lingo.ui.main_window import MainWindow
+
+
+class UpdateCheckThread(QThread):
+    """Keep startup responsive while checking the public release manifest."""
+
+    update_found = Signal(object)
+
+    def run(self) -> None:
+        from lingo.core.updates import fetch_update
+
+        release = fetch_update()
+        if release is not None:
+            self.update_found.emit(release)
 
 if getattr(sys, "frozen", False):
     APP_DIR = os.path.dirname(sys.executable)
@@ -45,6 +60,7 @@ def main() -> None:
     from PySide6.QtCore import QSettings
     _s = QSettings("Lingo", "Lingo")
     init_i18n(_s.value("language", "auto"))
+
     logger.info("Запуск Lingo (язык: %s)", _s.value("language", "auto"))
 
     icon = _load_app_icon()
@@ -60,29 +76,41 @@ def main() -> None:
 
     auth = AuthClient()
 
-    if not auth.is_authenticated():
+    if not auth.is_configured and not auth.is_mock:
+        from PySide6.QtWidgets import QMessageBox
+        QMessageBox.critical(None, "Lingo", auth.configuration_error)
+        sys.exit(1)
+
+    # The Spark beta has no callable backend.  A confirmed Firebase Auth
+    # identity is therefore the only gate; beta functionality itself remains
+    # fully free and does not consume a future trial.
+    from lingo.config.release import is_beta_build
+    beta_build = is_beta_build()
+    if not auth.is_authenticated() or (beta_build and not auth.is_email_verified()):
         from lingo.ui.dialogs.login_dialog import LoginDialog
-        from lingo.i18n import t
         dlg = LoginDialog(auth, mandatory=True)
         if dlg.exec() != LoginDialog.DialogCode.Accepted:
             sys.exit(0)
 
-    from lingo.account.trial import start_trial, is_trial_available
-
-    lic = load_license()
-    if lic is None or not is_license_valid(lic):
-        user = auth.current_user()
-        if user and is_trial_available():
-            start_trial(user.get("uid", ""))
-            lic = load_license()
-
-    if lic is None or not is_license_valid(lic):
-        window = MainWindow(icon=icon)
-        window.show()
-        from lingo.ui.dialogs.subscription_overlay import SubscriptionOverlay
-        overlay = SubscriptionOverlay(window)
-        overlay.exec()
-        sys.exit(0)
+    if not beta_build:
+        # The commercial release is intentionally server-authoritative.  It
+        # will be moved to the owner's VPS backend before this branch is used.
+        from lingo.account.entitlement import EntitlementClient
+        entitlement = EntitlementClient(auth)
+        cached_license = load_license()
+        offline_entitlement = cached_license if cached_license and cached_license.validated_at else None
+        if offline_entitlement and offline_entitlement.type == "beta":
+            offline_entitlement = None
+        lic = (entitlement.refresh() or offline_entitlement) if entitlement.is_configured else offline_entitlement
+        if lic is None and entitlement.is_configured and auth.is_email_verified():
+            lic = entitlement.claim_trial()
+        if lic is None or not is_license_valid(lic):
+            window = MainWindow(icon=icon)
+            window.show()
+            from lingo.ui.dialogs.subscription_overlay import SubscriptionOverlay
+            overlay = SubscriptionOverlay(window)
+            overlay.exec()
+            sys.exit(0)
 
     window = MainWindow(icon=icon)
     window.show()
@@ -93,6 +121,31 @@ def main() -> None:
         dlg = OnboardingDialog(window)
         dlg.exec()
         _s.setValue("onboarding_done", True)
+
+    def show_update(release) -> None:
+        from lingo.core.updates import current_version, launch_installer_after_exit
+        from lingo.ui.dialogs.update_dialog import UpdateDialog
+
+        dialog = UpdateDialog(release, current_version(), window)
+
+        def install(path: str) -> None:
+            try:
+                launch_installer_after_exit(Path(path))
+            except OSError as exc:
+                logger.exception("Could not start updater")
+                from PySide6.QtWidgets import QMessageBox
+
+                QMessageBox.warning(window, "Lingo", f"Не удалось запустить обновление: {exc}")
+                return
+            window._tray_quit()
+
+        dialog.installer_ready.connect(install)
+        dialog.exec()
+
+    update_check = UpdateCheckThread(app)
+    update_check.update_found.connect(show_update)
+    QTimer.singleShot(1800, update_check.start)
+    app._lingo_update_check = update_check
 
     sys.exit(app.exec())
 

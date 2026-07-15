@@ -1,5 +1,5 @@
 {
-  "trial_days": 180,
+  "trial_days": 90,
   "tiers": [
     {"id": "free", "name": "Free", "price": 0, "subtitle_minutes": 60, "translate_chars": 5000},
     {"id": "pro_monthly", "name": "Pro", "price": 199, "period": "month", "subtitle_minutes": -1, "translate_chars": -1},
