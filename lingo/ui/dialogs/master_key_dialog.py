@@ -81,7 +81,7 @@ class MasterKeyDialog(QDialog):
         logo_row.setSpacing(12)
         logo_row.setAlignment(Qt.AlignmentFlag.AlignLeft)
 
-        logo_pixmap = _load_pixmap("logo.png")
+        logo_pixmap = _load_pixmap("Icon.svg")
         if logo_pixmap:
             logo_label = QLabel(left_text)
             logo_label.setPixmap(logo_pixmap.scaled(

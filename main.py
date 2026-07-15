@@ -43,7 +43,7 @@ else:
 
 def _load_app_icon() -> QIcon | None:
     assets_dir = os.path.join(APP_DIR, "assets")
-    for name in ("icon.ico", "icon.png"):
+    for name in ("Icon.svg",):
         path = os.path.join(assets_dir, name)
         if os.path.exists(path):
             return QIcon(path)
@@ -142,10 +142,18 @@ def main() -> None:
         dialog.installer_ready.connect(install)
         dialog.exec()
 
-    update_check = UpdateCheckThread(app)
-    update_check.update_found.connect(show_update)
-    QTimer.singleShot(1800, update_check.start)
-    app._lingo_update_check = update_check
+    # Store-delivered packages are updated by Microsoft Store.  Downloading an
+    # Inno Setup EXE from inside such a package would bypass that trusted
+    # channel and bring back SmartScreen prompts for users.
+    from lingo.config.distribution import is_store_distribution
+
+    if not is_store_distribution():
+        update_check = UpdateCheckThread(app)
+        update_check.update_found.connect(show_update)
+        QTimer.singleShot(1800, update_check.start)
+        app._lingo_update_check = update_check
+    else:
+        logger.info("Microsoft Store distribution detected; EXE updater is disabled")
 
     sys.exit(app.exec())
 

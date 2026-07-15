@@ -7,6 +7,10 @@ echo  Сборка приложения "Lingo" в .exe
 echo ============================================================
 echo.
 
+echo [Brand] Generating Windows icon from assets\Icon.svg...
+"%~dp0venv\Scripts\python.exe" "%~dp0make_icon.py"
+if errorlevel 1 exit /b 1
+
 set ICON=
 set TESSERACT_ARGS=
 if exist "%~dp0assets\icon.ico" set ICON=--icon "%~dp0assets\icon.ico"

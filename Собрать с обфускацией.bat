@@ -7,9 +7,13 @@ echo  Сборка приложения "Lingo" с обфускацией
 echo ============================================================
 echo.
 
+echo [Brand] Generating Windows icon from assets\Icon.svg...
+"%~dp0venv\Scripts\python.exe" "%~dp0make_icon.py"
+if errorlevel 1 exit /b 1
+
 set ICON=
 set TESSERACT_ARGS=
-if exist "%~dp0icon.ico" set ICON=--icon "%~dp0icon.ico"
+if exist "%~dp0assets\icon.ico" set ICON=--icon "%~dp0assets\icon.ico"
 if exist "%~dp0runtime\tesseract\tesseract.exe" set TESSERACT_ARGS=--add-binary "%~dp0runtime\tesseract\*;runtime\tesseract"
 if not exist "%~dp0runtime\tesseract\tesseract.exe" (
     echo [OCR] Staging the local Tesseract runtime...
@@ -17,7 +21,7 @@ if not exist "%~dp0runtime\tesseract\tesseract.exe" (
     if errorlevel 1 exit /b 1
     set TESSERACT_ARGS=--add-binary "%~dp0runtime\tesseract\*;runtime\tesseract"
 )
-if not exist "%~dp0icon.ico" (
+if not exist "%~dp0assets\icon.ico" (
     echo [подсказка] Файл icon.ico не найден - exe будет со стандартной иконкой.
     echo            Нарисуйте icon.png и запустите "Сделать иконку.bat".
     echo.

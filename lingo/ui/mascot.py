@@ -117,7 +117,7 @@ class MascotWidget(QWidget):
             if _DEFAULT_STATE not in states:
                 raise ValueError("Sprite configuration must provide IDLE")
 
-            logo = QPixmap(str(_PROJECT_ROOT / "assets" / "logo.png"))
+            logo = QPixmap(str(_PROJECT_ROOT / "assets" / "Icon.svg"))
             self._states = states
             self._display_size = QSize(frame_width * scale, frame_height * scale)
             self.setFixedSize(self._display_size)

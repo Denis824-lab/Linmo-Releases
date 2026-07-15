@@ -1,25 +1,31 @@
-"""Диалог входа / регистрации в Lingo — frameless, QFrame фон, SVG иконки."""
+"""Premium authentication dialog for Lingo.
+
+The window deliberately uses Windows' native title bar.  Authentication is a
+critical interaction: native minimise, maximise and snap behaviour are more
+valuable here than an imitation title bar that can interfere with hit testing.
+"""
 
 from __future__ import annotations
 
 import os
 import sys
 
-from PySide6.QtCore import Qt, QSize, QThread, Signal
-from PySide6.QtGui import QPixmap, QIcon, QGuiApplication, QPainter, QColor, QPen, QLinearGradient
+from PySide6.QtCore import QEasingCurve, QPropertyAnimation, QSize, QThread, Qt, Signal
+from PySide6.QtGui import QColor, QGuiApplication, QIcon, QLinearGradient, QPainter, QPen, QPixmap, QRadialGradient
 from PySide6.QtWidgets import (
     QApplication,
     QDialog,
     QFrame,
+    QGraphicsOpacityEffect,
     QHBoxLayout,
-    QLayout,
     QLabel,
     QLineEdit,
     QMessageBox,
     QPushButton,
+    QSizePolicy,
+    QStackedWidget,
     QVBoxLayout,
     QWidget,
-    QStackedWidget,
 )
 
 from lingo.account.auth import AuthClient
@@ -36,94 +42,72 @@ def _assets_dir() -> str:
 
 def _load_pixmap(name: str) -> QPixmap | None:
     path = os.path.join(_assets_dir(), name)
-    if not os.path.exists(path):
-        return None
-    pix = QPixmap(path)
-    return pix if not pix.isNull() else None
+    pixmap = QPixmap(path)
+    return pixmap if not pixmap.isNull() else None
 
 
 def _load_icon(name: str) -> QIcon | None:
     path = os.path.join(_assets_dir(), name)
-    if not os.path.exists(path):
-        return None
-    return QIcon(path)
-
-
-def _bg_css_path() -> str:
-    path = os.path.join(_assets_dir(), "auth_bg.png").replace("\\", "/")
-    return path
-
-
-class _TitleBtn(QLabel):
-    clicked = Signal()
-
-    def __init__(self, icon_type: str, parent=None):
-        super().__init__(parent)
-        self.setFixedSize(32, 28)
-        self.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self._icon_type = icon_type
-        self._hovered = False
-
-    def paintEvent(self, event):
-        p = QPainter(self)
-        p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        color = QColor(255, 255, 255, 180)
-        if self._hovered:
-            color = QColor(255, 255, 255, 255)
-        p.setPen(QPen(color, 1.6))
-        cx, cy = self.width() // 2, self.height() // 2
-        if self._icon_type == "min":
-            p.drawLine(cx - 5, cy, cx + 5, cy)
-        elif self._icon_type == "max":
-            p.drawRect(cx - 5, cy - 5, 10, 10)
-        elif self._icon_type == "close":
-            p.drawLine(cx - 5, cy - 5, cx + 5, cy + 5)
-            p.drawLine(cx + 5, cy - 5, cx - 5, cy + 5)
-        p.end()
-
-    def enterEvent(self, e):
-        self._hovered = True
-        self.update()
-
-    def leaveEvent(self, e):
-        self._hovered = False
-        self.update()
-
-    def mousePressEvent(self, e):
-        if e.button() == Qt.MouseButton.LeftButton:
-            self.clicked.emit()
+    return QIcon(path) if os.path.exists(path) else None
 
 
 class _AuthBackdrop(QFrame):
-    """Cropped, never stretched login artwork with a readable dark veil."""
+    """Paint a lightweight branded backdrop instead of loading a large image."""
+
     def paintEvent(self, event) -> None:
         painter = QPainter(self)
-        painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
-        pixmap = _load_pixmap("auth_bg.png")
-        if pixmap:
-            scaled = pixmap.scaled(self.size(), Qt.AspectRatioMode.KeepAspectRatioByExpanding,
-                                   Qt.TransformationMode.SmoothTransformation)
-            x, y = (self.width() - scaled.width()) // 2, (self.height() - scaled.height()) // 2
-            painter.drawPixmap(x, y, scaled)
-        else:
-            painter.fillRect(self.rect(), QColor("#0c1222"))
-        gradient = QLinearGradient(0, 0, self.width(), self.height())
-        gradient.setColorAt(0, QColor(7, 13, 31, 225))
-        gradient.setColorAt(1, QColor(24, 38, 76, 170))
-        painter.fillRect(self.rect(), gradient)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+
+        background = QLinearGradient(0, 0, self.width(), self.height())
+        background.setColorAt(0.0, QColor("#08070d"))
+        background.setColorAt(0.52, QColor("#0f0c1b"))
+        background.setColorAt(1.0, QColor("#0a0812"))
+        painter.fillRect(self.rect(), background)
+
+        violet = QRadialGradient(self.width() * 0.86, self.height() * 0.14, self.width() * 0.52)
+        violet.setColorAt(0.0, QColor(126, 71, 255, 78))
+        violet.setColorAt(0.48, QColor(92, 55, 193, 26))
+        violet.setColorAt(1.0, QColor(92, 55, 193, 0))
+        painter.fillRect(self.rect(), violet)
+
+        coral = QRadialGradient(self.width() * 0.14, self.height() * 0.88, self.width() * 0.47)
+        coral.setColorAt(0.0, QColor(255, 96, 67, 66))
+        coral.setColorAt(0.52, QColor(255, 96, 67, 17))
+        coral.setColorAt(1.0, QColor(255, 96, 67, 0))
+        painter.fillRect(self.rect(), coral)
+
+        painter.save()
+        painter.translate(self.width() * 0.34, self.height() * 0.56)
+        painter.rotate(-22)
+        outer_radius = min(self.width(), self.height()) * 0.43
+        for radius, alpha, width, style in (
+            (outer_radius, 38, 1.0, Qt.PenStyle.SolidLine),
+            (outer_radius * 0.72, 32, 1.0, Qt.PenStyle.DashLine),
+            (outer_radius * 0.45, 48, 1.0, Qt.PenStyle.SolidLine),
+        ):
+            pen = QPen(QColor(216, 255, 95, alpha), width, style)
+            painter.setPen(pen)
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.drawEllipse(int(-radius), int(-radius), int(radius * 2), int(radius * 2))
+        painter.restore()
+
+        painter.setPen(QPen(QColor(216, 255, 95, 165), 1.4))
+        for x_factor, y_factor, radius in ((0.15, 0.32, 3), (0.38, 0.22, 2), (0.58, 0.76, 2), (0.83, 0.66, 3)):
+            painter.setBrush(QColor(216, 255, 95, 110))
+            painter.drawEllipse(int(self.width() * x_factor), int(self.height() * y_factor), radius * 2, radius * 2)
+
         painter.end()
 
 
 class _OAuthWorker(QThread):
     finished = Signal(dict)
 
-    def __init__(self, auth: AuthClient, provider: str, parent=None):
+    def __init__(self, auth: AuthClient, provider: str, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self._auth = auth
         self._provider = provider
 
-    def run(self):
+    def run(self) -> None:
         method = getattr(self._auth, f"login_with_{self._provider}", None)
         if method:
             result = method()
@@ -132,396 +116,308 @@ class _OAuthWorker(QThread):
 
 
 class LoginDialog(QDialog):
+    _LOGIN_PAGE = 0
+    _REGISTER_PAGE = 1
+    _VERIFY_PAGE = 2
+
     def __init__(self, auth: AuthClient, mandatory: bool = False, parent: QWidget | None = None) -> None:
         super().__init__(parent)
-        self.setWindowTitle("Lingo — Вход")
-        # The login flow must remain accessible on compact displays; layouts
-        # can wrap vertically, while the window itself may not exceed the
-        # available desktop geometry.
-        self.setMinimumSize(640, 480)
-        self.resize(780, 520)
-        self.setWindowFlags(Qt.WindowType.Window | Qt.WindowType.FramelessWindowHint)
-        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
+        self.setWindowTitle(t("login.title"))
+        self.setMinimumSize(780, 560)
+        self.resize(980, 640)
+        self.setWindowFlags(
+            Qt.WindowType.Window
+            | Qt.WindowType.WindowTitleHint
+            | Qt.WindowType.WindowSystemMenuHint
+            | Qt.WindowType.WindowMinMaxButtonsHint
+            | Qt.WindowType.WindowCloseButtonHint
+        )
         self._auth = auth
         self._mandatory = mandatory
         self._result_user: dict | None = None
-        self._drag_pos = None
-        self._mode = "login"
         self._oauth_worker: _OAuthWorker | None = None
+        self._page_fade: QPropertyAnimation | None = None
 
         self._setup_ui()
         self._apply_style()
-        self.adjustSize()
         self._center_on_screen()
 
     def _center_on_screen(self) -> None:
-        screen = QGuiApplication.primaryScreen()
-        if screen:
-            geo = screen.geometry()
-            x = (geo.width() - self.width()) // 2
-            y = (geo.height() - self.height()) // 2
-            self.move(x, y)
+        screen = self.screen() or QGuiApplication.primaryScreen()
+        if screen is None:
+            return
+        available = screen.availableGeometry()
+        target = self.frameGeometry()
+        target.moveCenter(available.center())
+        self.move(target.topLeft())
 
-    def mousePressEvent(self, event):
-        if event.button() == Qt.MouseButton.LeftButton:
-            self._drag_pos = event.globalPosition().toPoint() - self.frameGeometry().topLeft()
-            event.accept()
-
-    def mouseMoveEvent(self, event):
-        if self._drag_pos and event.buttons() & Qt.MouseButton.LeftButton:
-            self.move(event.globalPosition().toPoint() - self._drag_pos)
-            event.accept()
-
-    def mouseReleaseEvent(self, event):
-        self._drag_pos = None
-
-    def _on_close_clicked(self) -> None:
-        if self._mandatory:
-            sys.exit(0)
-        else:
-            self.reject()
-
-    def _setup_ui(self):
+    def _setup_ui(self) -> None:
         root = QVBoxLayout(self)
-        root.setContentsMargins(10, 10, 10, 10)
-        root.setSpacing(0)
-        root.setSizeConstraint(QLayout.SizeConstraint.SetFixedSize)
+        root.setContentsMargins(0, 0, 0, 0)
 
-        self._main_bg = _AuthBackdrop()
-        self._main_bg.setObjectName("main_bg_frame")
-
-        bg_layout = QVBoxLayout(self._main_bg)
-        bg_layout.setContentsMargins(0, 0, 0, 0)
-        bg_layout.setSpacing(0)
-
-        title_bar = QWidget()
-        title_bar.setObjectName("title_bar")
-        title_bar.setFixedHeight(32)
-        tb_layout = QHBoxLayout(title_bar)
-        tb_layout.setContentsMargins(8, 0, 4, 0)
-        tb_layout.addStretch(1)
-        min_btn = _TitleBtn("min")
-        min_btn.clicked.connect(self.showMinimized)
-        tb_layout.addWidget(min_btn)
-        max_btn = _TitleBtn("max")
-        max_btn.clicked.connect(self._toggle_maximize)
-        tb_layout.addWidget(max_btn)
-        close_btn = _TitleBtn("close")
-        close_btn.clicked.connect(self._on_close_clicked)
-        tb_layout.addWidget(close_btn)
-        bg_layout.addWidget(title_bar)
-
-        content_layout = QHBoxLayout()
-        content_layout.setContentsMargins(0, 0, 0, 0)
-        content_layout.setSpacing(0)
-
-        left_panel = QWidget()
-        left_panel.setObjectName("left_panel")
-        left_layout = QVBoxLayout(left_panel)
-        left_layout.setContentsMargins(60, 10, 50, 0)
-        left_layout.setSpacing(6)
-        left_layout.setAlignment(Qt.AlignmentFlag.AlignTop)
-
-        logo_row = QHBoxLayout()
-        logo_row.setSpacing(12)
-        logo_row.setAlignment(Qt.AlignmentFlag.AlignLeft)
-        logo_pixmap = _load_pixmap("logo.png")
-        if logo_pixmap:
-            logo_label = QLabel()
-            logo_label.setPixmap(logo_pixmap.scaled(
-                QSize(64, 64),
-                Qt.AspectRatioMode.KeepAspectRatio,
-                Qt.TransformationMode.SmoothTransformation,
-            ))
-            logo_label.setObjectName("logo_label")
-            logo_label.setContentsMargins(0, 2, 0, 0)
-            logo_row.addWidget(logo_label)
-        app_name = QLabel("Lingo")
-        app_name.setObjectName("app_name_label")
-        logo_row.addWidget(app_name)
-        left_layout.addLayout(logo_row)
-        left_layout.addSpacing(6)
-        brand_desc = QLabel(t("login.mandatory_hint"))
-        brand_desc.setObjectName("brand_desc")
-        brand_desc.setWordWrap(True)
-        left_layout.addWidget(brand_desc)
-        left_layout.addStretch(1)
-
-        right_container = QWidget()
-        right_container.setObjectName("right_container")
-        rc_layout = QHBoxLayout(right_container)
-        rc_layout.setContentsMargins(0, 10, 40, 14)
-        rc_layout.setSpacing(0)
-
-        form_card = QWidget()
-        form_card.setObjectName("form_card")
-        card_layout = QVBoxLayout(form_card)
-        card_layout.setContentsMargins(32, 18, 32, 14)
-        card_layout.setSpacing(0)
-
-        self._card_stack = QStackedWidget()
-        self._card_stack.addWidget(self._build_login_page())
-        self._card_stack.addWidget(self._build_register_page())
-        self._card_stack.addWidget(self._build_verify_page())
-        card_layout.addWidget(self._card_stack)
-
-        rc_layout.addWidget(form_card)
-        content_layout.addWidget(left_panel, 1)
-        content_layout.addWidget(right_container, 1)
-        bg_layout.addLayout(content_layout)
-
+        self._main_bg = _AuthBackdrop(self)
+        self._main_bg.setObjectName("authBackdrop")
         root.addWidget(self._main_bg)
 
-    def _build_login_page(self) -> QWidget:
-        page = QWidget()
-        layout = QVBoxLayout(page)
+        content = QHBoxLayout(self._main_bg)
+        content.setContentsMargins(46, 42, 46, 42)
+        content.setSpacing(42)
+
+        content.addWidget(self._build_brand_panel(), 10)
+        content.addWidget(self._build_auth_card(), 8)
+        self._update_responsive_layout()
+
+    def _build_brand_panel(self) -> QWidget:
+        panel = QWidget(self._main_bg)
+        panel.setObjectName("brandPanel")
+        panel.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+        layout = QVBoxLayout(panel)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
 
-        title = QLabel(t("login.login_btn"))
-        title.setObjectName("form_title")
-        layout.addWidget(title)
-        layout.addSpacing(6)
+        brand_row = QHBoxLayout()
+        brand_row.setSpacing(10)
+        logo = _load_pixmap("Icon.svg")
+        if logo is not None:
+            logo_label = QLabel(panel)
+            logo_label.setPixmap(logo.scaledToHeight(38, Qt.TransformationMode.SmoothTransformation))
+            logo_label.setFixedSize(42, 42)
+            logo_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            brand_row.addWidget(logo_label)
+        brand_name = QLabel("Lingo", panel)
+        brand_name.setObjectName("brandName")
+        brand_row.addWidget(brand_name)
+        beta = QLabel("OPEN BETA", panel)
+        beta.setObjectName("betaBadge")
+        brand_row.addWidget(beta)
+        brand_row.addStretch(1)
+        layout.addLayout(brand_row)
+        layout.addStretch(4)
 
-        sub_row = QHBoxLayout()
-        sub_row.setSpacing(4)
-        sub_text = QLabel("Новый пользователь?")
-        sub_text.setObjectName("subtitle_text")
-        sub_row.addWidget(sub_text)
-        create_link = QPushButton("Создать учётную запись")
-        create_link.setObjectName("inline_link")
-        create_link.setCursor(Qt.CursorShape.PointingHandCursor)
-        create_link.clicked.connect(lambda: self._card_stack.setCurrentIndex(1))
-        sub_row.addWidget(create_link)
-        sub_row.addStretch(1)
-        layout.addLayout(sub_row)
+        self._brand_eyebrow = QLabel("ПЕРЕВОД БЕЗ ГРАНИЦ", panel)
+        self._brand_eyebrow.setObjectName("brandEyebrow")
+        layout.addWidget(self._brand_eyebrow)
         layout.addSpacing(16)
 
-        email_label = QLabel(t("login.email_label"))
-        email_label.setObjectName("field_label")
-        layout.addWidget(email_label)
-        layout.addSpacing(4)
-
-        self.login_email = QLineEdit()
-        self.login_email.setObjectName("input_field")
-        self.login_email.setPlaceholderText("Email")
-        self.login_email.setFixedHeight(36)
-        layout.addWidget(self.login_email)
-        layout.addSpacing(16)
-
-        pass_label = QLabel(t("login.password_label"))
-        pass_label.setObjectName("field_label")
-        layout.addWidget(pass_label)
-        layout.addSpacing(4)
-
-        self.login_pass = QLineEdit()
-        self.login_pass.setObjectName("input_field")
-        self.login_pass.setPlaceholderText(t("login.password_label"))
-        self.login_pass.setEchoMode(QLineEdit.EchoMode.Password)
-        self.login_pass.setFixedHeight(36)
-        self.login_pass.returnPressed.connect(self._on_login)
-        layout.addWidget(self.login_pass)
-        layout.addSpacing(24)
-
-        login_btn = QPushButton(t("login.login_btn"))
-        login_btn.setObjectName("primary_btn")
-        login_btn.setDefault(True)
-        login_btn.setFixedHeight(38)
-        login_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        login_btn.clicked.connect(self._on_login)
-        layout.addWidget(login_btn)
-
-        layout.addLayout(self._build_divider())
-
-        sso = self._build_sso_buttons()
-        layout.addLayout(sso)
+        self._brand_heading = QLabel("Слова —<br><span style='color:#d8ff5f'>понятны.</span>", panel)
+        self._brand_heading.setObjectName("brandHeading")
+        self._brand_heading.setTextFormat(Qt.TextFormat.RichText)
+        layout.addWidget(self._brand_heading)
         layout.addSpacing(18)
 
-        layout.addLayout(self._build_bottom_links())
+        self._brand_description = QLabel(
+            "Войдите в Lingo, чтобы синхронизировать историю, настройки и доступ к beta-функциям на ваших устройствах.",
+            panel,
+        )
+        self._brand_description.setObjectName("brandDescription")
+        self._brand_description.setWordWrap(True)
+        self._brand_description.setMaximumWidth(390)
+        layout.addWidget(self._brand_description)
+        layout.addStretch(3)
+
+        self._brand_assurance = QLabel("●  Защищённый вход  ·  Ваши данные — только ваши", panel)
+        self._brand_assurance.setObjectName("brandAssurance")
+        layout.addWidget(self._brand_assurance)
+        return panel
+
+    def _build_auth_card(self) -> QWidget:
+        card = QFrame(self._main_bg)
+        card.setObjectName("authCard")
+        card.setMinimumWidth(390)
+        card.setMaximumWidth(430)
+        card.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Expanding)
+        layout = QVBoxLayout(card)
+        layout.setContentsMargins(34, 34, 34, 28)
+        layout.setSpacing(0)
+
+        self._card_stack = QStackedWidget(card)
+        self._card_stack.setObjectName("authStack")
+        self._card_stack.addWidget(self._build_login_page())
+        self._card_stack.addWidget(self._build_register_page())
+        self._card_stack.addWidget(self._build_verify_page())
+        layout.addWidget(self._card_stack)
+
+        footer = QLabel("Продолжая, вы принимаете условия использования Lingo.", card)
+        footer.setObjectName("authFooter")
+        footer.setWordWrap(True)
+        footer.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        layout.addWidget(footer)
+        return card
+
+    def _update_responsive_layout(self) -> None:
+        """Let the brand message deliberately occupy wide desktop layouts."""
+        wide = self.width() >= 1380
+        heading_size = min(92, max(46, round(self.width() * 0.047))) if wide else 46
+        description_size = 17 if wide else 14
+        eyebrow_size = 11 if wide else 10
+        max_description_width = 610 if wide else 390
+        self._brand_heading.setStyleSheet(
+            f'color: #f6f2ea; font: 700 {heading_size}px "Segoe UI"; line-height: 1.02;'
+        )
+        self._brand_eyebrow.setStyleSheet(
+            f'color: #d8ff5f; font: 700 {eyebrow_size}px "Segoe UI"; letter-spacing: 1.6px;'
+        )
+        self._brand_description.setStyleSheet(
+            f'color: #aaa5ae; font: 400 {description_size}px "Segoe UI"; line-height: 1.6;'
+        )
+        self._brand_description.setMaximumWidth(max_description_width)
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        self._update_responsive_layout()
+
+    def _page_layout(self, page: QWidget) -> QVBoxLayout:
+        layout = QVBoxLayout(page)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(0)
+        return layout
+
+    def _page_header(self, layout: QVBoxLayout, title_text: str, body_text: str, action_text: str, page_index: int) -> None:
+        title = QLabel(title_text)
+        title.setObjectName("formTitle")
+        layout.addWidget(title)
+        layout.addSpacing(8)
+        row = QHBoxLayout()
+        row.setSpacing(5)
+        body = QLabel(body_text)
+        body.setObjectName("formSubtitle")
+        row.addWidget(body)
+        action = QPushButton(action_text)
+        action.setObjectName("inlineLink")
+        action.setCursor(Qt.CursorShape.PointingHandCursor)
+        action.clicked.connect(lambda: self._show_page(page_index))
+        row.addWidget(action)
+        row.addStretch(1)
+        layout.addLayout(row)
+        layout.addSpacing(25)
+
+    def _field(self, layout: QVBoxLayout, label_text: str, placeholder: str, *, password: bool = False) -> QLineEdit:
+        label = QLabel(label_text)
+        label.setObjectName("fieldLabel")
+        layout.addWidget(label)
+        layout.addSpacing(7)
+        field = QLineEdit()
+        field.setObjectName("authInput")
+        field.setPlaceholderText(placeholder)
+        field.setFixedHeight(46)
+        if password:
+            field.setEchoMode(QLineEdit.EchoMode.Password)
+        layout.addWidget(field)
+        return field
+
+    def _primary_button(self, text: str, callback) -> QPushButton:
+        button = QPushButton(text)
+        button.setObjectName("primaryButton")
+        button.setFixedHeight(48)
+        button.setCursor(Qt.CursorShape.PointingHandCursor)
+        button.clicked.connect(callback)
+        return button
+
+    def _build_login_page(self) -> QWidget:
+        page = QWidget()
+        layout = self._page_layout(page)
+        self._page_header(layout, t("login.login_btn"), "Впервые в Lingo?", "Создать аккаунт", self._REGISTER_PAGE)
+        self.login_email = self._field(layout, t("login.email_label"), "name@example.com")
+        layout.addSpacing(17)
+        self.login_pass = self._field(layout, t("login.password_label"), "Введите пароль", password=True)
+        self.login_pass.returnPressed.connect(self._on_login)
+        layout.addSpacing(23)
+        login = self._primary_button(t("login.login_btn"), self._on_login)
+        login.setDefault(True)
+        layout.addWidget(login)
+        layout.addLayout(self._build_divider())
+        layout.addWidget(self._build_google_button())
+        layout.addSpacing(16)
+        reset = QPushButton("Забыли пароль?")
+        reset.setObjectName("secondaryLink")
+        reset.setCursor(Qt.CursorShape.PointingHandCursor)
+        reset.clicked.connect(self._on_password_reset)
+        layout.addWidget(reset, alignment=Qt.AlignmentFlag.AlignHCenter)
         layout.addStretch(1)
         return page
 
     def _build_register_page(self) -> QWidget:
         page = QWidget()
-        layout = QVBoxLayout(page)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(0)
-
-        title = QLabel(t("login.register_title"))
-        title.setObjectName("form_title")
-        layout.addWidget(title)
-        layout.addSpacing(6)
-
-        sub_row = QHBoxLayout()
-        sub_row.setSpacing(4)
-        sub_text = QLabel(t("login.login_link"))
-        sub_text.setObjectName("subtitle_text")
-        sub_row.addWidget(sub_text)
-        login_link = QPushButton(t("login.login_btn"))
-        login_link.setObjectName("inline_link")
-        login_link.setCursor(Qt.CursorShape.PointingHandCursor)
-        login_link.clicked.connect(lambda: self._card_stack.setCurrentIndex(0))
-        sub_row.addWidget(login_link)
-        sub_row.addStretch(1)
-        layout.addLayout(sub_row)
-        layout.addSpacing(16)
-
-        email_label = QLabel(t("login.email_label"))
-        email_label.setObjectName("field_label")
-        layout.addWidget(email_label)
-        layout.addSpacing(4)
-
-        self.reg_email = QLineEdit()
-        self.reg_email.setObjectName("input_field")
-        self.reg_email.setPlaceholderText("Email")
-        self.reg_email.setFixedHeight(36)
-        layout.addWidget(self.reg_email)
-        layout.addSpacing(16)
-
-        pass_label = QLabel(t("login.password_label"))
-        pass_label.setObjectName("field_label")
-        layout.addWidget(pass_label)
-        layout.addSpacing(4)
-
-        self.reg_pass = QLineEdit()
-        self.reg_pass.setObjectName("input_field")
-        self.reg_pass.setPlaceholderText("Минимум 6 символов")
-        self.reg_pass.setEchoMode(QLineEdit.EchoMode.Password)
-        self.reg_pass.setFixedHeight(36)
-        layout.addWidget(self.reg_pass)
-        layout.addSpacing(16)
-
-        pass2_label = QLabel("Повторите пароль")
-        pass2_label.setObjectName("field_label")
-        layout.addWidget(pass2_label)
-        layout.addSpacing(4)
-
-        self.reg_pass2 = QLineEdit()
-        self.reg_pass2.setObjectName("input_field")
-        self.reg_pass2.setPlaceholderText("Пароль ещё раз")
-        self.reg_pass2.setEchoMode(QLineEdit.EchoMode.Password)
-        self.reg_pass2.setFixedHeight(36)
+        layout = self._page_layout(page)
+        self._page_header(layout, t("login.register_title"), "Уже есть аккаунт?", t("login.login_btn"), self._LOGIN_PAGE)
+        self.reg_email = self._field(layout, t("login.email_label"), "name@example.com")
+        layout.addSpacing(15)
+        self.reg_pass = self._field(layout, t("login.password_label"), "Минимум 6 символов", password=True)
+        layout.addSpacing(15)
+        self.reg_pass2 = self._field(layout, "Повторите пароль", "Ещё раз", password=True)
         self.reg_pass2.returnPressed.connect(self._on_register)
-        layout.addWidget(self.reg_pass2)
-        layout.addSpacing(24)
-
-        reg_btn = QPushButton(t("login.register_btn"))
-        reg_btn.setObjectName("primary_btn")
-        reg_btn.setFixedHeight(38)
-        reg_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        reg_btn.clicked.connect(self._on_register)
-        layout.addWidget(reg_btn)
-
+        layout.addSpacing(22)
+        layout.addWidget(self._primary_button(t("login.register_btn"), self._on_register))
         layout.addLayout(self._build_divider())
-
-        sso = self._build_sso_buttons()
-        layout.addLayout(sso)
-        layout.addSpacing(18)
-
-        layout.addLayout(self._build_bottom_links())
+        layout.addWidget(self._build_google_button())
         layout.addStretch(1)
         return page
 
     def _build_verify_page(self) -> QWidget:
         page = QWidget()
-        layout = QVBoxLayout(page)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(0)
-
+        layout = self._page_layout(page)
         title = QLabel(t("login.verify_title"))
-        title.setObjectName("form_title")
+        title.setObjectName("formTitle")
         layout.addWidget(title)
-        layout.addSpacing(6)
-
-        self._verify_desc = QLabel()
-        self._verify_desc.setTextFormat(Qt.TextFormat.PlainText)
-        desc = self._verify_desc
-        desc.setObjectName("subtitle_text")
-        desc.setWordWrap(True)
-        layout.addWidget(desc)
-        layout.addSpacing(24)
-
-        verify_btn = QPushButton(t("login.verify_link_check"))
-        verify_btn.setObjectName("primary_btn")
-        verify_btn.setFixedHeight(38)
-        verify_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        verify_btn.clicked.connect(self._on_verify)
-        layout.addWidget(verify_btn)
-
         layout.addSpacing(12)
-
-        resend_row = QHBoxLayout()
-        resend_row.setSpacing(4)
-        resend_row.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        resend_text = QLabel(t("login.verify_link_no_email"))
-        resend_text.setObjectName("subtitle_text")
-        resend_row.addWidget(resend_text)
-        resend_link = QPushButton(t("login.verify_link_resend"))
-        resend_link.setObjectName("inline_link")
-        resend_link.setCursor(Qt.CursorShape.PointingHandCursor)
-        resend_link.clicked.connect(self._on_resend_verification)
-        self._resend_link = resend_link
-        resend_row.addWidget(resend_link)
-        layout.addLayout(resend_row)
-
+        self._verify_desc = QLabel()
+        self._verify_desc.setObjectName("verifyDescription")
+        self._verify_desc.setTextFormat(Qt.TextFormat.PlainText)
+        self._verify_desc.setWordWrap(True)
+        layout.addWidget(self._verify_desc)
+        layout.addSpacing(28)
+        layout.addWidget(self._primary_button(t("login.verify_link_check"), self._on_verify))
+        layout.addSpacing(16)
+        resend = QPushButton(t("login.verify_link_resend"))
+        resend.setObjectName("secondaryLink")
+        resend.setCursor(Qt.CursorShape.PointingHandCursor)
+        resend.clicked.connect(self._on_resend_verification)
+        layout.addWidget(resend, alignment=Qt.AlignmentFlag.AlignHCenter)
         layout.addStretch(1)
         return page
 
     def _build_divider(self) -> QHBoxLayout:
-        layout = QHBoxLayout()
-        layout.setSpacing(0)
-        layout.setContentsMargins(20, 8, 20, 8)
-        line1 = QFrame()
-        line1.setFrameShape(QFrame.Shape.HLine)
-        line1.setObjectName("divider_line")
-        line1.setFixedHeight(1)
-        layout.addWidget(line1, 1)
-        or_label = QLabel(" Или ")
-        or_label.setObjectName("or_label")
-        layout.addWidget(or_label)
-        line2 = QFrame()
-        line2.setFrameShape(QFrame.Shape.HLine)
-        line2.setObjectName("divider_line")
-        line2.setFixedHeight(1)
-        layout.addWidget(line2, 1)
-        return layout
+        divider = QHBoxLayout()
+        divider.setContentsMargins(0, 21, 0, 21)
+        divider.setSpacing(11)
+        for index in range(2):
+            line = QFrame()
+            line.setObjectName("dividerLine")
+            line.setFrameShape(QFrame.Shape.HLine)
+            line.setFixedHeight(1)
+            divider.addWidget(line, 1)
+            if index == 0:
+                label = QLabel("или")
+                label.setObjectName("dividerLabel")
+                divider.addWidget(label)
+        return divider
 
-    def _build_sso_buttons(self) -> QVBoxLayout:
-        sso_layout = QVBoxLayout()
-        sso_layout.setContentsMargins(0, 0, 0, 0)
-        sso_layout.setSpacing(8)
+    def _build_google_button(self) -> QPushButton:
+        button = QPushButton("Продолжить с Google")
+        button.setObjectName("googleButton")
+        button.setFixedHeight(46)
+        button.setCursor(Qt.CursorShape.PointingHandCursor)
+        icon = _load_icon("google.svg")
+        if icon is not None:
+            button.setIcon(icon)
+            button.setIconSize(QSize(19, 19))
+        button.clicked.connect(lambda: self._on_oauth("google"))
+        return button
 
-        google_btn = QPushButton("  Продолжить с Google")
-        google_btn.setObjectName("sso_btn")
-        google_btn.setFixedHeight(36)
-        google_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        google_btn.clicked.connect(lambda: self._on_oauth("google"))
-        google_icon = _load_icon("google.svg")
-        if google_icon:
-            google_btn.setIcon(google_icon)
-            google_btn.setIconSize(QSize(24, 24))
-        sso_layout.addWidget(google_btn)
-
-        return sso_layout
-
-    def _build_bottom_links(self) -> QVBoxLayout:
-        links_layout = QVBoxLayout()
-        links_layout.setContentsMargins(0, 0, 0, 0)
-        links_layout.setSpacing(6)
-
-        more_options = QLabel("Дополнительные варианты входа в систему")
-        more_options.setObjectName("bottom_link")
-        more_options.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        more_options.setCursor(Qt.CursorShape.PointingHandCursor)
-        links_layout.addWidget(more_options)
-
-        forgot = QPushButton("Восстановить пароль")
-        forgot.setObjectName("inline_link")
-        forgot.setCursor(Qt.CursorShape.PointingHandCursor)
-        forgot.clicked.connect(self._on_password_reset)
-        links_layout.addWidget(forgot)
-
-        return links_layout
+    def _show_page(self, index: int) -> None:
+        if self._card_stack.currentIndex() == index:
+            return
+        self._card_stack.setCurrentIndex(index)
+        effect = QGraphicsOpacityEffect(self._card_stack)
+        self._card_stack.setGraphicsEffect(effect)
+        animation = QPropertyAnimation(effect, b"opacity", self)
+        animation.setDuration(220)
+        animation.setStartValue(0.0)
+        animation.setEndValue(1.0)
+        animation.setEasingCurve(QEasingCurve.Type.OutCubic)
+        animation.finished.connect(lambda: self._card_stack.setGraphicsEffect(None))
+        self._page_fade = animation
+        animation.start()
 
     def _on_login(self) -> None:
         email = self.login_email.text().strip()
@@ -529,78 +425,62 @@ class LoginDialog(QDialog):
         if not email or not password:
             QMessageBox.warning(self, t("common.error"), t("login.error_empty"))
             return
-
         self.login_pass.setEnabled(False)
-        user = self._auth.login(email, password)
-        self.login_pass.setEnabled(True)
-
-        if user is None:
+        try:
+            user = self._auth.login(email, password)
+        finally:
+            self.login_pass.setEnabled(True)
+        if user is None or (isinstance(user, dict) and user.get("error") == "EMAIL_NOT_FOUND"):
             QMessageBox.warning(self, t("common.error"), t("login.error_wrong"))
             return
-
-        if isinstance(user, dict) and user.get("error") == "EMAIL_NOT_FOUND":
-            QMessageBox.warning(self, t("common.error"), t("login.error_wrong"))
-            return
-
-        if self._auth.is_mock:
-            self._result_user = user
-            self.accept()
-            return
-        if self._auth.is_email_verified():
+        if self._auth.is_mock or self._auth.is_email_verified():
             self._result_user = user
             self.accept()
             return
         self._show_email_verification(email, send=False)
-        return
 
     def _on_register(self) -> None:
         email = self.reg_email.text().strip()
         password = self.reg_pass.text()
         password2 = self.reg_pass2.text()
-
         if not email or not password:
             QMessageBox.warning(self, t("common.error"), t("login.error_empty"))
             return
-
         if len(password) < 6:
             QMessageBox.warning(self, t("common.error"), t("login.password_short"))
             return
-
         if password != password2:
             QMessageBox.warning(self, t("common.error"), t("login.password_mismatch"))
             return
-
         self.reg_pass.setEnabled(False)
         self.reg_pass2.setEnabled(False)
-        user = self._auth.register(email, password)
-        self.reg_pass.setEnabled(True)
-        self.reg_pass2.setEnabled(True)
-
+        try:
+            user = self._auth.register(email, password)
+        finally:
+            self.reg_pass.setEnabled(True)
+            self.reg_pass2.setEnabled(True)
         if user is None:
             QMessageBox.warning(self, t("common.error"), t("login.error_wrong"))
             return
-
         if isinstance(user, dict) and user.get("error") == "EMAIL_EXISTS":
             QMessageBox.warning(self, t("common.error"), t("login.error_exists"))
             return
-
         if self._auth.is_mock:
             self._result_user = user
             self.accept()
             return
-
         self._show_email_verification(email, send=True)
-        return
 
     def _show_email_verification(self, email: str, send: bool) -> None:
         self._verify_email = email
         self._verify_desc.setText(t("login.verify_link_desc", email=email))
-        self._card_stack.setCurrentIndex(2)
-        if send:
-            if self._auth.send_email_verification():
-                QMessageBox.information(self, "Lingo", t("login.verify_link_sent", email=email))
-            else:
-                QMessageBox.warning(self, t("common.error"), t("login.verify_link_send_failed"))
+        self._show_page(self._VERIFY_PAGE)
+        if not send:
+            return
+        if self._auth.send_email_verification():
+            QMessageBox.information(self, "Lingo", t("login.verify_link_sent", email=email))
+        else:
+            QMessageBox.warning(self, t("common.error"), t("login.verify_link_send_failed"))
 
     def _on_verify(self) -> None:
         if self._auth.is_email_verified():
@@ -609,13 +489,12 @@ class LoginDialog(QDialog):
                 self._result_user = user
                 self.accept()
                 return
-
         QMessageBox.information(self, "Lingo", t("login.verify_link_wait"))
 
     def _on_password_reset(self) -> None:
-        email = self.login_email.text().strip() if hasattr(self, "login_email") else ""
+        email = self.login_email.text().strip()
         if not email:
-            QMessageBox.information(self, t("common.error"), "Введите email на вкладке входа, чтобы получить ссылку для сброса пароля.")
+            QMessageBox.information(self, t("common.error"), "Введите email, чтобы получить ссылку для сброса пароля.")
             return
         if self._auth.send_password_reset(email):
             QMessageBox.information(self, "Lingo", "Ссылка для сброса пароля отправлена на ваш email.")
@@ -638,7 +517,6 @@ class LoginDialog(QDialog):
                 self._result_user = user
                 self.accept()
             return
-
         self._oauth_worker = _OAuthWorker(self._auth, provider, self)
         self._oauth_worker.finished.connect(self._on_oauth_done)
         self._oauth_worker.start()
@@ -653,154 +531,38 @@ class LoginDialog(QDialog):
     def get_user(self) -> dict | None:
         return self._result_user
 
-    def closeEvent(self, event):
+    def closeEvent(self, event) -> None:
         if self._mandatory:
-            sys.exit(0)
-        else:
-            super().closeEvent(event)
-
-    def _toggle_maximize(self) -> None:
-        if self.isMaximized():
-            self.showNormal()
-        else:
-            self.showMaximized()
+            event.ignore()
+            QApplication.instance().quit()
+            return
+        super().closeEvent(event)
 
     def _apply_style(self) -> None:
-        bg_path = _bg_css_path()
-        self.setStyleSheet(f"""
-            QDialog {{
-                background: transparent;
-            }}
-            QFrame#main_bg_frame {{
-                border-radius: 16px;
-            }}
-            QWidget#title_bar {{
-                background: transparent;
-            }}
-            QWidget#left_panel {{
-                background: transparent;
-            }}
-            QWidget#right_container {{
-                background: transparent;
-            }}
-            QWidget#form_card {{
-                background: rgba(255, 255, 255, 0.95);
-                border-radius: 12px;
-            }}
-            QLabel#logo_label {{
-                background: transparent;
-            }}
-            QLabel#app_name_label {{
-                color: #ffffff;
-                font-family: "Ubuntu";
-                font-size: 32px;
-                font-weight: 800;
-                background: transparent;
-            }}
-            QLabel#brand_desc {{
-                color: #ffffff;
-                font-family: "Ubuntu";
-                font-size: 13px;
-                font-weight: 500;
-                background: transparent;
-            }}
-            QLabel#form_title {{
-                color: #1a1a2e;
-                font-family: "Ubuntu";
-                font-size: 20px;
-                font-weight: 700;
-                background: transparent;
-            }}
-            QLabel#subtitle_text {{
-                color: #666;
-                font-family: "Ubuntu";
-                font-size: 11px;
-                background: transparent;
-            }}
-            QPushButton#inline_link {{
-                background: transparent;
-                color: #2ecc71;
-                border: none;
-                font-family: "Ubuntu";
-                font-size: 11px;
-                font-weight: 600;
-                padding: 0;
-            }}
-            QPushButton#inline_link:hover {{
-                color: #27ae60;
-            }}
-            QLabel#field_label {{
-                color: #333;
-                font-family: "Ubuntu";
-                font-size: 11px;
-                font-weight: 500;
-                background: transparent;
-            }}
-            QLineEdit#input_field {{
-                background: #f8f9fa;
-                color: #1a1a2e;
-                border: 1px solid #e0e0e0;
-                border-radius: 6px;
-                padding: 0 10px;
-                font-family: "Ubuntu";
-                font-size: 12px;
-            }}
-            QLineEdit#input_field:focus {{
-                border: 1px solid #2ecc71;
-                background: #ffffff;
-            }}
-            QPushButton#primary_btn {{
-                background: #2ecc71;
-                color: #ffffff;
-                border: none;
-                border-radius: 6px;
-                font-family: "Ubuntu";
-                font-size: 13px;
-                font-weight: 700;
-            }}
-            QPushButton#primary_btn:hover {{
-                background: #27ae60;
-            }}
-            QPushButton#primary_btn:pressed {{
-                background: #219a52;
-            }}
-            QFrame#divider_line {{
-                background: #e0e0e0;
-                max-height: 1px;
-            }}
-            QLabel#or_label {{
-                color: #999;
-                font-family: "Ubuntu";
-                font-size: 11px;
-                background: transparent;
-            }}
-            QPushButton#sso_btn {{
-                background: #ffffff;
-                color: #333333;
-                border: 1px solid #dadce0;
-                border-radius: 6px;
-                padding: 0 12px;
-                font-family: "Ubuntu";
-                font-size: 12px;
-                font-weight: 500;
-                height: 36px;
-                text-align: center;
-            }}
-            QPushButton#sso_btn:hover {{
-                background: #f5f5f5;
-                border-color: #c0c0c0;
-            }}
-            QPushButton#sso_btn:pressed {{
-                background: #eeeeee;
-            }}
-            QLabel#bottom_link {{
-                color: #666666;
-                font-family: "Ubuntu";
-                font-size: 10px;
-                background: transparent;
-                padding-top: 2px;
-            }}
-            QLabel#bottom_link:hover {{
-                color: #333333;
-            }}
+        self.setStyleSheet("""
+            QDialog { background: #09080d; }
+            QWidget#brandPanel { background: transparent; }
+            QLabel#brandName { color: #f6f2ea; font: 800 29px "Segoe UI"; }
+            QLabel#betaBadge { color: #0a090d; background: #d8ff5f; border-radius: 9px; padding: 4px 7px; font: 800 8px "Segoe UI"; }
+            QLabel#brandEyebrow { color: #d8ff5f; font: 700 10px "Segoe UI"; letter-spacing: 1.6px; }
+            QLabel#brandHeading { color: #f6f2ea; font: 700 46px "Segoe UI"; line-height: 1.02; }
+            QLabel#brandDescription { color: #aaa5ae; font: 400 14px "Segoe UI"; line-height: 1.6; }
+            QLabel#brandAssurance { color: #aaa5ae; font: 600 10px "Segoe UI"; }
+            QFrame#authCard { background: rgba(19, 17, 27, 238); border: 1px solid rgba(255, 255, 255, 30); border-radius: 24px; }
+            QLabel#formTitle { color: #f6f2ea; font: 700 27px "Segoe UI"; }
+            QLabel#formSubtitle, QLabel#verifyDescription { color: #aaa5ae; font: 400 12px "Segoe UI"; }
+            QLabel#fieldLabel { color: #ddd7e2; font: 600 11px "Segoe UI"; }
+            QLineEdit#authInput { color: #f6f2ea; background: rgba(255, 255, 255, 11); border: 1px solid rgba(255, 255, 255, 32); border-radius: 12px; padding: 0 14px; font: 400 13px "Segoe UI"; }
+            QLineEdit#authInput:focus { border: 1px solid #d8ff5f; background: rgba(216, 255, 95, 10); }
+            QLineEdit#authInput:disabled { color: #77727e; }
+            QPushButton#primaryButton { color: #09080d; background: #d8ff5f; border: 0; border-radius: 13px; font: 800 13px "Segoe UI"; }
+            QPushButton#primaryButton:hover { background: #e5ff8d; }
+            QPushButton#primaryButton:pressed { background: #b9df4b; }
+            QPushButton#googleButton { color: #f6f2ea; background: rgba(255, 255, 255, 8); border: 1px solid rgba(255, 255, 255, 34); border-radius: 13px; font: 600 12px "Segoe UI"; }
+            QPushButton#googleButton:hover { background: rgba(255, 255, 255, 17); border-color: rgba(216, 255, 95, 145); }
+            QPushButton#inlineLink, QPushButton#secondaryLink { color: #d8ff5f; background: transparent; border: 0; padding: 0; font: 700 11px "Segoe UI"; }
+            QPushButton#inlineLink:hover, QPushButton#secondaryLink:hover { color: #f0ffb0; text-decoration: underline; }
+            QFrame#dividerLine { background: rgba(255, 255, 255, 26); max-height: 1px; }
+            QLabel#dividerLabel { color: #77727e; font: 500 10px "Segoe UI"; }
+            QLabel#authFooter { color: #77727e; font: 400 9px "Segoe UI"; padding-top: 20px; }
         """)

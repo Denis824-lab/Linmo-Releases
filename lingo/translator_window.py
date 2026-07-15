@@ -2115,7 +2115,7 @@ class TranslatorWindow(QMainWindow):
 
 def _load_app_icon() -> QIcon | None:
     assets_dir = os.path.join(os.path.dirname(APP_DIR), "assets")
-    for name in ("icon.ico", "icon.png"):
+    for name in ("Icon.svg",):
         path = os.path.join(assets_dir, name)
         if os.path.exists(path):
             return QIcon(path)
