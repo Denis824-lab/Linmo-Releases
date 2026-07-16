@@ -11,7 +11,7 @@ import os
 import sys
 
 from PySide6.QtCore import QEasingCurve, QPropertyAnimation, QSize, QThread, Qt, Signal
-from PySide6.QtGui import QColor, QFont, QFontMetrics, QGuiApplication, QIcon, QLinearGradient, QPainter, QPen, QPixmap, QRadialGradient
+from PySide6.QtGui import QColor, QFont, QFontMetrics, QGuiApplication, QIcon, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap, QRadialGradient
 from PySide6.QtWidgets import (
     QApplication,
     QDialog,
@@ -24,6 +24,7 @@ from PySide6.QtWidgets import (
     QPushButton,
     QSizePolicy,
     QStackedWidget,
+    QToolButton,
     QVBoxLayout,
     QWidget,
 )
@@ -100,6 +101,71 @@ class _BrandHeading(QWidget):
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
         self._position_lines()
+
+
+def _password_icon(password_visible: bool) -> QIcon:
+    """Draw a crisp theme-aware eye without depending on a font glyph."""
+    pixmap = QPixmap(24, 24)
+    pixmap.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(pixmap)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    pen = QPen(QColor("#b8b2c0"), 1.7, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin)
+    painter.setPen(pen)
+    painter.setBrush(Qt.BrushStyle.NoBrush)
+
+    eye = QPainterPath()
+    eye.moveTo(3.0, 12.0)
+    eye.cubicTo(5.4, 7.8, 8.4, 6.0, 12.0, 6.0)
+    eye.cubicTo(15.6, 6.0, 18.6, 7.8, 21.0, 12.0)
+    eye.cubicTo(18.6, 16.2, 15.6, 18.0, 12.0, 18.0)
+    eye.cubicTo(8.4, 18.0, 5.4, 16.2, 3.0, 12.0)
+    painter.drawPath(eye)
+    painter.drawEllipse(9.2, 9.2, 5.6, 5.6)
+    if password_visible:
+        painter.drawLine(4.0, 4.0, 20.0, 20.0)
+    painter.end()
+    return QIcon(pixmap)
+
+
+class _PasswordField(QLineEdit):
+    """Password input with an accessible, independent visibility toggle."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self._password_visible = False
+        self.setEchoMode(QLineEdit.EchoMode.Password)
+        self.setTextMargins(0, 0, 40, 0)
+
+        self.visibility_button = QToolButton(self)
+        self.visibility_button.setObjectName("passwordVisibilityButton")
+        self.visibility_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.visibility_button.setIconSize(QSize(22, 22))
+        self.visibility_button.setFixedSize(34, 34)
+        self.visibility_button.clicked.connect(self.toggle_password_visibility)
+        self._sync_visibility_button()
+
+    @property
+    def password_visible(self) -> bool:
+        return self._password_visible
+
+    def toggle_password_visibility(self) -> None:
+        self._password_visible = not self._password_visible
+        mode = QLineEdit.EchoMode.Normal if self._password_visible else QLineEdit.EchoMode.Password
+        self.setEchoMode(mode)
+        self._sync_visibility_button()
+        self.setFocus(Qt.FocusReason.MouseFocusReason)
+
+    def _sync_visibility_button(self) -> None:
+        label = "Скрыть пароль" if self._password_visible else "Показать пароль"
+        self.visibility_button.setIcon(_password_icon(self._password_visible))
+        self.visibility_button.setToolTip(label)
+        self.visibility_button.setAccessibleName(label)
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        x = self.width() - self.visibility_button.width() - 7
+        y = (self.height() - self.visibility_button.height()) // 2
+        self.visibility_button.move(x, y)
 
 
 class _AuthBackdrop(QFrame):
@@ -346,12 +412,10 @@ class LoginDialog(QDialog):
         label.setObjectName("fieldLabel")
         layout.addWidget(label)
         layout.addSpacing(7)
-        field = QLineEdit()
+        field = _PasswordField() if password else QLineEdit()
         field.setObjectName("authInput")
         field.setPlaceholderText(placeholder)
         field.setFixedHeight(46)
-        if password:
-            field.setEchoMode(QLineEdit.EchoMode.Password)
         layout.addWidget(field)
         return field
 
@@ -606,6 +670,10 @@ class LoginDialog(QDialog):
             QLineEdit#authInput { color: #f6f2ea; background: rgba(255, 255, 255, 11); border: 1px solid rgba(255, 255, 255, 32); border-radius: 12px; padding: 0 14px; font: 400 13px "Segoe UI"; }
             QLineEdit#authInput:focus { border: 1px solid #d8ff5f; background: rgba(216, 255, 95, 10); }
             QLineEdit#authInput:disabled { color: #77727e; }
+            QToolButton#passwordVisibilityButton { background: transparent; border: 0; border-radius: 8px; padding: 5px; }
+            QToolButton#passwordVisibilityButton:hover { background: rgba(255, 255, 255, 15); }
+            QToolButton#passwordVisibilityButton:pressed { background: rgba(216, 255, 95, 24); }
+            QToolButton#passwordVisibilityButton:focus { border: 1px solid rgba(216, 255, 95, 150); }
             QPushButton#primaryButton { color: #09080d; background: #d8ff5f; border: 0; border-radius: 13px; font: 800 13px "Segoe UI"; }
             QPushButton#primaryButton:hover { background: #e5ff8d; }
             QPushButton#primaryButton:pressed { background: #b9df4b; }
