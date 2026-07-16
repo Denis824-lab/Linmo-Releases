@@ -11,7 +11,7 @@ import os
 import sys
 
 from PySide6.QtCore import QEasingCurve, QPropertyAnimation, QSize, QThread, Qt, Signal
-from PySide6.QtGui import QColor, QGuiApplication, QIcon, QLinearGradient, QPainter, QPen, QPixmap, QRadialGradient
+from PySide6.QtGui import QColor, QFont, QFontMetrics, QGuiApplication, QIcon, QLinearGradient, QPainter, QPen, QPixmap, QRadialGradient
 from PySide6.QtWidgets import (
     QApplication,
     QDialog,
@@ -34,7 +34,7 @@ from lingo.i18n import t
 
 def _assets_dir() -> str:
     if getattr(sys, "frozen", False):
-        base = os.path.dirname(sys.executable)
+        base = getattr(sys, "_MEIPASS", os.path.dirname(sys.executable))
     else:
         base = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
     return os.path.join(base, "assets")
@@ -49,6 +49,57 @@ def _load_pixmap(name: str) -> QPixmap | None:
 def _load_icon(name: str) -> QIcon | None:
     path = os.path.join(_assets_dir(), name)
     return QIcon(path) if os.path.exists(path) else None
+
+
+class _BrandHeading(QWidget):
+    """Two-line hero heading with a controlled, resolution-independent rhythm."""
+
+    _LINE_HEIGHT_FACTOR = 0.94
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setObjectName("brandHeading")
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self._primary = QLabel("Слова —", self)
+        self._primary.setObjectName("brandHeadingPrimary")
+        self._accent = QLabel("понятны.", self)
+        self._accent.setObjectName("brandHeadingAccent")
+        self._font_size = 46
+        self._line_advance = 0
+        self.set_font_size(self._font_size)
+
+    @property
+    def font_size(self) -> int:
+        return self._font_size
+
+    @property
+    def line_advance(self) -> int:
+        return self._line_advance
+
+    def set_font_size(self, size: int) -> None:
+        if size <= 0:
+            raise ValueError("Brand heading font size must be positive")
+        self._font_size = size
+        font = QFont("Segoe UI")
+        font.setPixelSize(size)
+        font.setWeight(QFont.Weight.Bold)
+        self._primary.setFont(font)
+        self._accent.setFont(font)
+        metrics = QFontMetrics(font)
+        line_height = metrics.height()
+        self._line_advance = max(1, round(line_height * self._LINE_HEIGHT_FACTOR))
+        self.setFixedHeight(self._line_advance + line_height)
+        self._position_lines()
+        self.updateGeometry()
+
+    def _position_lines(self) -> None:
+        line_height = max(1, self.height() - self._line_advance)
+        self._primary.setGeometry(0, 0, self.width(), line_height)
+        self._accent.setGeometry(0, self._line_advance, self.width(), line_height)
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        self._position_lines()
 
 
 class _AuthBackdrop(QFrame):
@@ -132,6 +183,9 @@ class LoginDialog(QDialog):
             | Qt.WindowType.WindowMinMaxButtonsHint
             | Qt.WindowType.WindowCloseButtonHint
         )
+        window_icon = _load_icon("icon.ico") or _load_icon("Icon.svg")
+        if window_icon is not None and not window_icon.isNull():
+            self.setWindowIcon(window_icon)
         self._auth = auth
         self._mandatory = mandatory
         self._result_user: dict | None = None
@@ -199,9 +253,7 @@ class LoginDialog(QDialog):
         layout.addWidget(self._brand_eyebrow)
         layout.addSpacing(16)
 
-        self._brand_heading = QLabel("Слова —<br><span style='color:#d8ff5f'>понятны.</span>", panel)
-        self._brand_heading.setObjectName("brandHeading")
-        self._brand_heading.setTextFormat(Qt.TextFormat.RichText)
+        self._brand_heading = _BrandHeading(panel)
         layout.addWidget(self._brand_heading)
         layout.addSpacing(18)
 
@@ -247,13 +299,11 @@ class LoginDialog(QDialog):
     def _update_responsive_layout(self) -> None:
         """Let the brand message deliberately occupy wide desktop layouts."""
         wide = self.width() >= 1380
-        heading_size = min(92, max(46, round(self.width() * 0.047))) if wide else 46
+        heading_size = min(82, max(54, round(self.width() * 0.043))) if wide else 46
         description_size = 17 if wide else 14
-        eyebrow_size = 11 if wide else 10
+        eyebrow_size = max(13, round(heading_size * 0.17)) if wide else 10
         max_description_width = 610 if wide else 390
-        self._brand_heading.setStyleSheet(
-            f'color: #f6f2ea; font: 700 {heading_size}px "Segoe UI"; line-height: 1.02;'
-        )
+        self._brand_heading.set_font_size(heading_size)
         self._brand_eyebrow.setStyleSheet(
             f'color: #d8ff5f; font: 700 {eyebrow_size}px "Segoe UI"; letter-spacing: 1.6px;'
         )
@@ -545,7 +595,8 @@ class LoginDialog(QDialog):
             QLabel#brandName { color: #f6f2ea; font: 800 29px "Segoe UI"; }
             QLabel#betaBadge { color: #0a090d; background: #d8ff5f; border-radius: 9px; padding: 4px 7px; font: 800 8px "Segoe UI"; }
             QLabel#brandEyebrow { color: #d8ff5f; font: 700 10px "Segoe UI"; letter-spacing: 1.6px; }
-            QLabel#brandHeading { color: #f6f2ea; font: 700 46px "Segoe UI"; line-height: 1.02; }
+            QLabel#brandHeadingPrimary { color: #f6f2ea; background: transparent; }
+            QLabel#brandHeadingAccent { color: #d8ff5f; background: transparent; }
             QLabel#brandDescription { color: #aaa5ae; font: 400 14px "Segoe UI"; line-height: 1.6; }
             QLabel#brandAssurance { color: #aaa5ae; font: 600 10px "Segoe UI"; }
             QFrame#authCard { background: rgba(19, 17, 27, 238); border: 1px solid rgba(255, 255, 255, 30); border-radius: 24px; }

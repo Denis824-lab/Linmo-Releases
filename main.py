@@ -36,14 +36,16 @@ class UpdateCheckThread(QThread):
             self.update_found.emit(release)
 
 if getattr(sys, "frozen", False):
-    APP_DIR = os.path.dirname(sys.executable)
+    # In PyInstaller's one-folder mode bundled data lives under ``_internal``
+    # and ``sys._MEIPASS`` points at that directory.
+    APP_DIR = getattr(sys, "_MEIPASS", os.path.dirname(sys.executable))
 else:
     APP_DIR = os.path.dirname(os.path.abspath(__file__))
 
 
 def _load_app_icon() -> QIcon | None:
     assets_dir = os.path.join(APP_DIR, "assets")
-    for name in ("Icon.svg",):
+    for name in ("icon.ico", "Icon.svg"):
         path = os.path.join(assets_dir, name)
         if os.path.exists(path):
             return QIcon(path)
