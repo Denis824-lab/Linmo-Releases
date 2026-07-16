@@ -33,6 +33,30 @@ from lingo.account.auth import AuthClient
 from lingo.i18n import t
 
 
+def _auth_error_key(error_code: str, operation: str) -> str:
+    """Map backend errors to an honest, localized message for this action."""
+    code = str(error_code or "UNKNOWN_ERROR").split(" : ", 1)[0]
+    if code == "INVALID_EMAIL":
+        return "login.error_invalid_email"
+    if code == "EMAIL_EXISTS":
+        return "login.error_exists"
+    if code == "WEAK_PASSWORD":
+        return "login.password_short"
+    if code in {"INVALID_LOGIN_CREDENTIALS", "INVALID_PASSWORD", "EMAIL_NOT_FOUND"}:
+        return "login.error_wrong"
+    if code == "USER_DISABLED":
+        return "login.error_disabled"
+    if code in {"TOO_MANY_ATTEMPTS_TRY_LATER", "TOO_MANY_REQUESTS"}:
+        return "login.error_too_many"
+    if code in {"NETWORK_ERROR", "TIMEOUT"}:
+        return "login.error_network"
+    if code in {"OPERATION_NOT_ALLOWED", "CONFIGURATION_NOT_FOUND", "API_KEY_INVALID"}:
+        return "login.error_unavailable"
+    if code in {"INVALID_SERVER_RESPONSE", "SERVICE_UNAVAILABLE", "INTERNAL_ERROR"}:
+        return "login.error_server"
+    return "login.error_register_failed" if operation == "register" else "login.error_login_failed"
+
+
 def _assets_dir() -> str:
     if getattr(sys, "frozen", False):
         base = getattr(sys, "_MEIPASS", os.path.dirname(sys.executable))
@@ -544,8 +568,9 @@ class LoginDialog(QDialog):
             user = self._auth.login(email, password)
         finally:
             self.login_pass.setEnabled(True)
-        if user is None or (isinstance(user, dict) and user.get("error") == "EMAIL_NOT_FOUND"):
-            QMessageBox.warning(self, t("common.error"), t("login.error_wrong"))
+        if user is None or (isinstance(user, dict) and user.get("error")):
+            error_code = user.get("error", "UNKNOWN_ERROR") if isinstance(user, dict) else "UNKNOWN_ERROR"
+            QMessageBox.warning(self, t("common.error"), t(_auth_error_key(error_code, "login")))
             return
         if self._auth.is_mock or self._auth.is_email_verified():
             self._result_user = user
@@ -573,11 +598,9 @@ class LoginDialog(QDialog):
         finally:
             self.reg_pass.setEnabled(True)
             self.reg_pass2.setEnabled(True)
-        if user is None:
-            QMessageBox.warning(self, t("common.error"), t("login.error_wrong"))
-            return
-        if isinstance(user, dict) and user.get("error") == "EMAIL_EXISTS":
-            QMessageBox.warning(self, t("common.error"), t("login.error_exists"))
+        if user is None or (isinstance(user, dict) and user.get("error")):
+            error_code = user.get("error", "UNKNOWN_ERROR") if isinstance(user, dict) else "UNKNOWN_ERROR"
+            QMessageBox.warning(self, t("common.error"), t(_auth_error_key(error_code, "register")))
             return
         if self._auth.is_mock:
             self._result_user = user

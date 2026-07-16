@@ -46,6 +46,14 @@ _PROVIDER_MAP = {
     "apple.com": "apple.com",
 }
 
+_AUTH_SUCCESS_FIELDS = ("localId", "idToken", "refreshToken")
+
+
+def _firebase_error_code(message: object) -> str:
+    """Return the stable Firebase code without its optional human detail."""
+    text = str(message or "UNKNOWN_ERROR").strip()
+    return text.split(" : ", 1)[0] or "UNKNOWN_ERROR"
+
 
 def _get_config() -> dict:
     try:
@@ -105,14 +113,32 @@ class AuthClient:
     def _firebase_post(self, endpoint: str, data: dict) -> dict | None:
         if self._is_mock:
             return None
-        url = f"{_FIREBASE_API}/{endpoint}?key={self._api_key}"
+        url = f"{_FIREBASE_API}:{endpoint}?key={self._api_key}"
         try:
             resp = requests.post(url, json=data, timeout=15)
-            body = resp.json()
+            try:
+                body = resp.json()
+            except ValueError:
+                logger.error(
+                    "Firebase %s returned a non-JSON response (HTTP %s, content-type %s)",
+                    endpoint,
+                    resp.status_code,
+                    resp.headers.get("content-type", "unknown"),
+                )
+                if resp.status_code == 429:
+                    return {"error": "TOO_MANY_ATTEMPTS_TRY_LATER"}
+                if resp.status_code >= 500:
+                    return {"error": "SERVICE_UNAVAILABLE"}
+                return {"error": "INVALID_SERVER_RESPONSE"}
+            if not isinstance(body, dict):
+                logger.error("Firebase %s returned an unexpected JSON payload", endpoint)
+                return {"error": "INVALID_SERVER_RESPONSE"}
             if resp.status_code != 200:
-                error_msg = body.get("error", {}).get("message", "Unknown error")
-                logger.warning("Firebase %s error: %s", endpoint, error_msg)
-                return {"error": error_msg}
+                error = body.get("error", {})
+                error_msg = error.get("message", "UNKNOWN_ERROR") if isinstance(error, dict) else error
+                error_code = _firebase_error_code(error_msg)
+                logger.warning("Firebase %s error: %s", endpoint, error_code)
+                return {"error": error_code}
             return body
         except requests.RequestException as e:
             logger.error("Firebase request failed: %s", e)
@@ -134,8 +160,13 @@ class AuthClient:
             "returnSecureToken": True,
         }
         result = self._firebase_post("signInWithPassword", data)
-        if result is None or "error" in result:
-            return None
+        if result is None:
+            return {"error": "UNKNOWN_ERROR"}
+        if "error" in result:
+            return {"error": _firebase_error_code(result["error"])}
+        if any(not result.get(field) for field in _AUTH_SUCCESS_FIELDS):
+            logger.error("Firebase signInWithPassword response is missing required fields")
+            return {"error": "INVALID_SERVER_RESPONSE"}
 
         user = {"uid": result["localId"], "email": result.get("email", email)}
         tokens = {
@@ -158,12 +189,13 @@ class AuthClient:
             "returnSecureToken": True,
         }
         result = self._firebase_post("signUp", data)
-        if result is None or "error" in result:
-            error = result.get("error", {}) if result else {}
-            msg = error.get("message", "") if isinstance(error, dict) else str(error)
-            if msg == "EMAIL_EXISTS":
-                return {"error": "EMAIL_EXISTS"}
-            return None
+        if result is None:
+            return {"error": "UNKNOWN_ERROR"}
+        if "error" in result:
+            return {"error": _firebase_error_code(result["error"])}
+        if any(not result.get(field) for field in _AUTH_SUCCESS_FIELDS):
+            logger.error("Firebase signUp response is missing required fields")
+            return {"error": "INVALID_SERVER_RESPONSE"}
 
         user = {"uid": result["localId"], "email": result.get("email", email)}
         tokens = {
