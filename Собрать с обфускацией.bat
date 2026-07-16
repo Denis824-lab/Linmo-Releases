@@ -42,6 +42,8 @@ echo [3/3] Сборка EXE...
     --collect-all keyboard ^
     %TESSERACT_ARGS% ^
     --add-data "%~dp0assets;assets" ^
+    --add-data "%~dp0lingo\i18n\locales;lingo\i18n\locales" ^
+    --add-data "%~dp0VERSION;." ^
     --distpath "%~dp0dist" ^
     --workpath "%~dp0build" ^
     "%~dp0main.py"
@@ -54,7 +56,7 @@ if exist "%~dp0dist\Lingo\Lingo.exe" (
     echo.
     echo  Обфусцированный код: %~dp0obfuscated
     echo  Можно создать ярлык этого файла на рабочем столе
-    echo  (правой кнопкой по exe - Отправить - Рабочий стол).
+    echo  ^(правой кнопкой по exe - Отправить - Рабочий стол^).
     echo ============================================================
 ) else (
     echo Сборка завершилась с ошибкой. Прокрутите вывод выше.

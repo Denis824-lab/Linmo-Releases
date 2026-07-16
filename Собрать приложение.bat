@@ -35,6 +35,7 @@ if not exist "%~dp0assets\icon.ico" (
     --collect-all keyboard ^
     %TESSERACT_ARGS% ^
     --add-data "%~dp0assets;assets" ^
+    --add-data "%~dp0lingo\i18n\locales;lingo\i18n\locales" ^
     --add-data "%~dp0VERSION;." ^
     "%~dp0main.py"
 
@@ -45,7 +46,7 @@ if exist "%~dp0dist\Lingo\Lingo.exe" (
     echo  %~dp0dist\Lingo\Lingo.exe
     echo.
     echo  Можно создать ярлык этого файла на рабочем столе
-    echo  (правой кнопкой по exe - Отправить - Рабочий стол).
+    echo  ^(правой кнопкой по exe - Отправить - Рабочий стол^).
     echo ============================================================
 ) else (
     echo Сборка завершилась с ошибкой. Прокрутите вывод выше.
