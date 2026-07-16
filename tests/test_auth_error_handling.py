@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import requests
+
 from lingo.account.auth import AuthClient
 from lingo.ui.dialogs.login_dialog import _auth_error_key
 
@@ -11,6 +13,17 @@ class _Response:
     @staticmethod
     def json():
         raise ValueError("not json")
+
+
+class _JsonResponse:
+    headers = {"content-type": "application/json"}
+
+    def __init__(self, status_code: int, body: dict) -> None:
+        self.status_code = status_code
+        self._body = body
+
+    def json(self) -> dict:
+        return self._body
 
 
 def _client(monkeypatch) -> AuthClient:
@@ -33,11 +46,28 @@ def test_firebase_auth_uses_rest_action_separator(monkeypatch) -> None:
 
     def post(url, **kwargs):
         assert "/v1/accounts:signUp?key=" in url
-        return _Response()
+        return _JsonResponse(400, {"error": {"message": "INVALID_EMAIL"}})
 
     monkeypatch.setattr("lingo.account.auth.requests.post", post)
 
-    client._firebase_post("signUp", {})
+    assert client._firebase_post("signUp", {}) == {"error": "INVALID_EMAIL"}
+
+
+def test_firebase_falls_back_to_googleapis_route_after_timeout(monkeypatch) -> None:
+    client = _client(monkeypatch)
+    urls: list[str] = []
+
+    def post(url, **kwargs):
+        urls.append(url)
+        if len(urls) == 1:
+            raise requests.Timeout("primary route stalled")
+        return _JsonResponse(400, {"error": {"message": "INVALID_EMAIL"}})
+
+    monkeypatch.setattr("lingo.account.auth.requests.post", post)
+
+    assert client._firebase_post("signUp", {}) == {"error": "INVALID_EMAIL"}
+    assert "/v1/accounts:signUp?key=" in urls[0]
+    assert "/v3/relyingparty/signupNewUser?key=" in urls[1]
 
 
 def test_registration_preserves_backend_error(monkeypatch) -> None:
@@ -54,6 +84,31 @@ def test_login_preserves_backend_error(monkeypatch) -> None:
     assert client.login("person@example.com", "password") == {
         "error": "TOO_MANY_ATTEMPTS_TRY_LATER"
     }
+
+
+def test_email_verification_uses_fresh_session_token_before_persistence(monkeypatch) -> None:
+    client = _client(monkeypatch)
+    responses = iter(
+        (
+            {
+                "localId": "uid-1",
+                "email": "person@example.com",
+                "idToken": "fresh-id-token",
+                "refreshToken": "refresh-token",
+                "expiresIn": "3600",
+            },
+            {"users": [{"emailVerified": True}]},
+        )
+    )
+    monkeypatch.setattr(client, "_firebase_post", lambda *args: next(responses))
+    monkeypatch.setattr("lingo.account.auth.save_tokens", lambda *args: None)
+    monkeypatch.setattr("lingo.account.auth.load_tokens", lambda: None)
+
+    assert client.login("person@example.com", "password") == {
+        "uid": "uid-1",
+        "email": "person@example.com",
+    }
+    assert client.is_email_verified() is True
 
 
 def test_error_messages_are_specific_to_auth_operation() -> None:

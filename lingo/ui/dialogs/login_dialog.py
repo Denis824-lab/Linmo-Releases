@@ -30,7 +30,10 @@ from PySide6.QtWidgets import (
 )
 
 from lingo.account.auth import AuthClient
+from lingo.core.logging import get_logger
 from lingo.i18n import t
+
+logger = get_logger(__name__)
 
 
 def _auth_error_key(error_code: str, operation: str) -> str:
@@ -256,6 +259,44 @@ class _OAuthWorker(QThread):
                 self.finished.emit(result)
 
 
+class _AuthWorker(QThread):
+    completed = Signal(str, object)
+
+    def __init__(self, auth: AuthClient, operation: str, args: tuple[object, ...], parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self._auth = auth
+        self._operation = operation
+        self._args = args
+
+    def run(self) -> None:
+        try:
+            if self._operation == "login":
+                user = self._auth.login(str(self._args[0]), str(self._args[1]))
+                verified = False
+                if isinstance(user, dict) and not user.get("error"):
+                    verified = self._auth.is_mock or self._auth.is_email_verified()
+                payload = {"user": user, "verified": verified}
+            elif self._operation == "register":
+                user = self._auth.register(str(self._args[0]), str(self._args[1]))
+                email_sent = False
+                if isinstance(user, dict) and not user.get("error") and not self._auth.is_mock:
+                    email_sent = self._auth.send_email_verification()
+                payload = {"user": user, "email_sent": email_sent}
+            elif self._operation == "verify":
+                verified = self._auth.is_email_verified()
+                payload = {"verified": verified, "user": self._auth.current_user() if verified else None}
+            elif self._operation == "password_reset":
+                payload = {"sent": self._auth.send_password_reset(str(self._args[0]))}
+            elif self._operation == "resend_verification":
+                payload = {"sent": self._auth.send_email_verification()}
+            else:
+                payload = {"error": "UNKNOWN_OPERATION"}
+        except Exception:
+            logger.exception("Authentication worker failed during %s", self._operation)
+            payload = {"error": "UNKNOWN_ERROR"}
+        self.completed.emit(self._operation, payload)
+
+
 class LoginDialog(QDialog):
     _LOGIN_PAGE = 0
     _REGISTER_PAGE = 1
@@ -280,6 +321,7 @@ class LoginDialog(QDialog):
         self._mandatory = mandatory
         self._result_user: dict | None = None
         self._oauth_worker: _OAuthWorker | None = None
+        self._auth_worker: _AuthWorker | None = None
         self._page_fade: QPropertyAnimation | None = None
 
         self._setup_ui()
@@ -563,20 +605,19 @@ class LoginDialog(QDialog):
         if not email or not password:
             QMessageBox.warning(self, t("common.error"), t("login.error_empty"))
             return
-        self.login_pass.setEnabled(False)
-        try:
-            user = self._auth.login(email, password)
-        finally:
-            self.login_pass.setEnabled(True)
+        self._start_auth_operation("login", email, password)
+
+    def _handle_login_result(self, payload: dict) -> None:
+        user = payload.get("user")
         if user is None or (isinstance(user, dict) and user.get("error")):
             error_code = user.get("error", "UNKNOWN_ERROR") if isinstance(user, dict) else "UNKNOWN_ERROR"
             QMessageBox.warning(self, t("common.error"), t(_auth_error_key(error_code, "login")))
             return
-        if self._auth.is_mock or self._auth.is_email_verified():
+        if payload.get("verified"):
             self._result_user = user
             self.accept()
             return
-        self._show_email_verification(email, send=False)
+        self._show_email_verification(str(user.get("email", "")))
 
     def _on_register(self) -> None:
         email = self.reg_email.text().strip()
@@ -591,13 +632,10 @@ class LoginDialog(QDialog):
         if password != password2:
             QMessageBox.warning(self, t("common.error"), t("login.password_mismatch"))
             return
-        self.reg_pass.setEnabled(False)
-        self.reg_pass2.setEnabled(False)
-        try:
-            user = self._auth.register(email, password)
-        finally:
-            self.reg_pass.setEnabled(True)
-            self.reg_pass2.setEnabled(True)
+        self._start_auth_operation("register", email, password)
+
+    def _handle_register_result(self, payload: dict) -> None:
+        user = payload.get("user")
         if user is None or (isinstance(user, dict) and user.get("error")):
             error_code = user.get("error", "UNKNOWN_ERROR") if isinstance(user, dict) else "UNKNOWN_ERROR"
             QMessageBox.warning(self, t("common.error"), t(_auth_error_key(error_code, "register")))
@@ -606,46 +644,75 @@ class LoginDialog(QDialog):
             self._result_user = user
             self.accept()
             return
-        self._show_email_verification(email, send=True)
-
-    def _show_email_verification(self, email: str, send: bool) -> None:
-        self._verify_email = email
-        self._verify_desc.setText(t("login.verify_link_desc", email=email))
-        self._show_page(self._VERIFY_PAGE)
-        if not send:
-            return
-        if self._auth.send_email_verification():
+        email = str(user.get("email", ""))
+        self._show_email_verification(email)
+        if payload.get("email_sent"):
             QMessageBox.information(self, "Lingo", t("login.verify_link_sent", email=email))
         else:
             QMessageBox.warning(self, t("common.error"), t("login.verify_link_send_failed"))
 
-    def _on_verify(self) -> None:
-        if self._auth.is_email_verified():
-            user = self._auth.current_user()
-            if user:
+    def _start_auth_operation(self, operation: str, *args: object) -> None:
+        if self._auth_worker is not None and self._auth_worker.isRunning():
+            return
+        self._card_stack.setEnabled(False)
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        worker = _AuthWorker(self._auth, operation, args, self)
+        worker.completed.connect(self._on_auth_operation_completed)
+        worker.finished.connect(worker.deleteLater)
+        self._auth_worker = worker
+        worker.start()
+
+    def _on_auth_operation_completed(self, operation: str, payload: object) -> None:
+        self._auth_worker = None
+        self._card_stack.setEnabled(True)
+        if QApplication.overrideCursor() is not None:
+            QApplication.restoreOverrideCursor()
+        result = payload if isinstance(payload, dict) else {"error": "UNKNOWN_ERROR"}
+        if result.get("error"):
+            QMessageBox.warning(self, t("common.error"), t(_auth_error_key(str(result["error"]), operation)))
+        elif operation == "login":
+            self._handle_login_result(result)
+        elif operation == "register":
+            self._handle_register_result(result)
+        elif operation == "verify":
+            user = result.get("user")
+            if result.get("verified") and isinstance(user, dict):
                 self._result_user = user
                 self.accept()
-                return
-        QMessageBox.information(self, "Lingo", t("login.verify_link_wait"))
+            else:
+                QMessageBox.information(self, "Lingo", t("login.verify_link_wait"))
+        elif operation == "password_reset":
+            if result.get("sent"):
+                QMessageBox.information(self, "Lingo", "Ссылка для сброса пароля отправлена на ваш email.")
+            else:
+                QMessageBox.warning(self, t("common.error"), "Не удалось отправить ссылку. Проверьте подключение и адрес email.")
+        elif operation == "resend_verification":
+            email = getattr(self, "_verify_email", "")
+            if result.get("sent"):
+                QMessageBox.information(self, "Lingo", t("login.verify_link_sent", email=email))
+            else:
+                QMessageBox.warning(self, t("common.error"), t("login.verify_link_send_failed"))
+
+    def _show_email_verification(self, email: str) -> None:
+        self._verify_email = email
+        self._verify_desc.setText(t("login.verify_link_desc", email=email))
+        self._show_page(self._VERIFY_PAGE)
+
+    def _on_verify(self) -> None:
+        self._start_auth_operation("verify")
 
     def _on_password_reset(self) -> None:
         email = self.login_email.text().strip()
         if not email:
             QMessageBox.information(self, t("common.error"), "Введите email, чтобы получить ссылку для сброса пароля.")
             return
-        if self._auth.send_password_reset(email):
-            QMessageBox.information(self, "Lingo", "Ссылка для сброса пароля отправлена на ваш email.")
-        else:
-            QMessageBox.warning(self, t("common.error"), "Не удалось отправить ссылку. Проверьте подключение и адрес email.")
+        self._start_auth_operation("password_reset", email)
 
     def _on_resend_verification(self) -> None:
         email = getattr(self, "_verify_email", "")
         if not email:
             return
-        if self._auth.send_email_verification():
-            QMessageBox.information(self, "Lingo", t("login.verify_link_sent", email=email))
-        else:
-            QMessageBox.warning(self, t("common.error"), t("login.verify_link_send_failed"))
+        self._start_auth_operation("resend_verification")
 
     def _on_oauth(self, provider: str) -> None:
         if self._auth.is_mock:
@@ -669,9 +736,14 @@ class LoginDialog(QDialog):
         return self._result_user
 
     def closeEvent(self, event) -> None:
-        if self._mandatory:
+        if self._auth_worker is not None and self._auth_worker.isRunning():
             event.ignore()
-            QApplication.instance().quit()
+            return
+        if self._mandatory:
+            event.accept()
+            app = QApplication.instance()
+            if app is not None:
+                app.quit()
             return
         super().closeEvent(event)
 

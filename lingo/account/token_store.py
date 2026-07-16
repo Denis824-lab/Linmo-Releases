@@ -47,6 +47,7 @@ def save_tokens(user_email: str, tokens: dict) -> None:
     s = QSettings("Lingo", "Lingo")
     s.setValue(_USER_KEY, user_email)
     s.setValue(_TOKENS_KEY, tokens_json)
+    s.sync()
     logger.info("Tokens saved to QSettings (fallback)")
 
 
@@ -102,6 +103,7 @@ def clear_tokens() -> None:
     s = QSettings("Lingo", "Lingo")
     s.remove(_USER_KEY)
     s.remove(_TOKENS_KEY)
+    s.sync()
     logger.info("Tokens cleared")
 
 

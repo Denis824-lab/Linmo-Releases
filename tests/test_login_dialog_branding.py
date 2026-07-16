@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import os
+import threading
+import time
 from pathlib import Path
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -14,6 +16,19 @@ from lingo.ui.dialogs.login_dialog import LoginDialog
 
 class _AuthStub:
     pass
+
+
+class _SlowAuthStub:
+    is_mock = False
+
+    def __init__(self) -> None:
+        self.started = threading.Event()
+        self.release = threading.Event()
+
+    def register(self, email: str, password: str) -> dict:
+        self.started.set()
+        self.release.wait(timeout=5)
+        return {"error": "NETWORK_ERROR"}
 
 
 def _app() -> QApplication:
@@ -74,4 +89,35 @@ def test_all_password_fields_have_independent_visibility_controls() -> None:
         assert dialog.reg_pass.echoMode() == QLineEdit.EchoMode.Password
         assert dialog.reg_pass.password_visible is False
     finally:
+        dialog.close()
+
+
+def test_registration_network_call_does_not_block_ui_thread(monkeypatch) -> None:
+    app = _app()
+    auth = _SlowAuthStub()
+    dialog = LoginDialog(auth)
+    monkeypatch.setattr(login_dialog.QMessageBox, "warning", lambda *args, **kwargs: None)
+    try:
+        dialog.reg_email.setText("person@example.com")
+        dialog.reg_pass.setText("secure-password")
+        dialog.reg_pass2.setText("secure-password")
+
+        started_at = time.monotonic()
+        dialog._on_register()
+        elapsed = time.monotonic() - started_at
+        worker = dialog._auth_worker
+
+        assert elapsed < 0.2
+        assert worker is not None
+        assert auth.started.wait(timeout=1)
+        assert worker.isRunning()
+
+        auth.release.set()
+        assert worker.wait(2000)
+        app.processEvents()
+        assert dialog._card_stack.isEnabled()
+    finally:
+        auth.release.set()
+        if dialog._auth_worker is not None:
+            dialog._auth_worker.wait(2000)
         dialog.close()

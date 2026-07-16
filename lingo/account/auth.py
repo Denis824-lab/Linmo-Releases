@@ -39,6 +39,15 @@ from lingo.account.token_store import (
 logger = get_logger(__name__)
 
 _FIREBASE_API = "https://identitytoolkit.googleapis.com/v1/accounts"
+_FIREBASE_FALLBACK_API = "https://www.googleapis.com/identitytoolkit/v3/relyingparty"
+_FIREBASE_FALLBACK_ENDPOINTS = {
+    "signUp": "signupNewUser",
+    "signInWithPassword": "verifyPassword",
+    "sendOobCode": "getOobConfirmationCode",
+    "lookup": "getAccountInfo",
+    "signInWithIdp": "verifyAssertion",
+}
+_FIREBASE_TIMEOUT = (5, 12)
 
 _PROVIDER_MAP = {
     "google.com": "google.com",
@@ -89,6 +98,8 @@ class AuthClient:
         self._config = _get_config()
         self._api_key = self._config.get("api_key", "")
         self._environment = str(self._config.get("environment", "development")).lower()
+        self._session_email = ""
+        self._session_tokens: dict | None = None
         self._is_mock = (
             not self._api_key
             and self._environment == "development"
@@ -110,43 +121,70 @@ class AuthClient:
     def is_mock(self) -> bool:
         return self._is_mock
 
+    def _firebase_urls(self, endpoint: str) -> tuple[str, ...]:
+        urls = [f"{_FIREBASE_API}:{endpoint}?key={self._api_key}"]
+        fallback_endpoint = _FIREBASE_FALLBACK_ENDPOINTS.get(endpoint)
+        if fallback_endpoint:
+            urls.append(f"{_FIREBASE_FALLBACK_API}/{fallback_endpoint}?key={self._api_key}")
+        return tuple(urls)
+
     def _firebase_post(self, endpoint: str, data: dict) -> dict | None:
         if self._is_mock:
             return None
-        url = f"{_FIREBASE_API}:{endpoint}?key={self._api_key}"
-        try:
-            resp = requests.post(url, json=data, timeout=15)
+        last_error = "NETWORK_ERROR"
+        urls = self._firebase_urls(endpoint)
+        for index, url in enumerate(urls):
+            try:
+                resp = requests.post(url, json=data, timeout=_FIREBASE_TIMEOUT)
+            except requests.RequestException as error:
+                logger.error(
+                    "Firebase %s transport %s failed via route %s: %s",
+                    endpoint,
+                    type(error).__name__,
+                    index + 1,
+                    error,
+                )
+                last_error = "NETWORK_ERROR"
+                continue
             try:
                 body = resp.json()
             except ValueError:
                 logger.error(
-                    "Firebase %s returned a non-JSON response (HTTP %s, content-type %s)",
+                    "Firebase %s returned non-JSON (HTTP %s) via route %s",
                     endpoint,
                     resp.status_code,
-                    resp.headers.get("content-type", "unknown"),
+                    index + 1,
                 )
                 if resp.status_code == 429:
                     return {"error": "TOO_MANY_ATTEMPTS_TRY_LATER"}
-                if resp.status_code >= 500:
-                    return {"error": "SERVICE_UNAVAILABLE"}
-                return {"error": "INVALID_SERVER_RESPONSE"}
+                last_error = "SERVICE_UNAVAILABLE" if resp.status_code >= 500 else "INVALID_SERVER_RESPONSE"
+                continue
             if not isinstance(body, dict):
-                logger.error("Firebase %s returned an unexpected JSON payload", endpoint)
-                return {"error": "INVALID_SERVER_RESPONSE"}
+                logger.error("Firebase %s returned unexpected JSON via route %s", endpoint, index + 1)
+                last_error = "INVALID_SERVER_RESPONSE"
+                continue
             if resp.status_code != 200:
                 error = body.get("error", {})
                 error_msg = error.get("message", "UNKNOWN_ERROR") if isinstance(error, dict) else error
                 error_code = _firebase_error_code(error_msg)
+                if resp.status_code >= 500:
+                    logger.warning("Firebase %s server error via route %s: %s", endpoint, index + 1, error_code)
+                    last_error = "SERVICE_UNAVAILABLE"
+                    continue
                 logger.warning("Firebase %s error: %s", endpoint, error_code)
                 return {"error": error_code}
             return body
-        except requests.RequestException as e:
-            logger.error("Firebase request failed: %s", e)
-            return {"error": "NETWORK_ERROR"}
+        return {"error": last_error}
 
     def _firebase_get(self, endpoint: str, data: dict) -> dict | None:
         """POST Firebase endpoints whose semantic operation is a lookup."""
         return self._firebase_post(endpoint, data)
+
+    def _save_session(self, email: str, tokens: dict) -> None:
+        """Keep fresh credentials available before slower OS persistence catches up."""
+        self._session_email = email
+        self._session_tokens = dict(tokens)
+        save_tokens(email, tokens)
 
     # ── Email/Password ────────────────────────────────────────────
 
@@ -175,7 +213,7 @@ class AuthClient:
             "refreshToken": result["refreshToken"],
             "expiresAt": time.time() + int(result.get("expiresIn", "3600")),
         }
-        save_tokens(email, tokens)
+        self._save_session(email, tokens)
         logger.info("Login success: %s", email)
         return user
 
@@ -204,7 +242,7 @@ class AuthClient:
             "refreshToken": result["refreshToken"],
             "expiresAt": time.time() + int(result.get("expiresIn", "3600")),
         }
-        save_tokens(email, tokens)
+        self._save_session(email, tokens)
         logger.info("Registration success: %s", email)
         return user
 
@@ -360,7 +398,7 @@ class AuthClient:
             "refreshToken": result.get("refreshToken", ""),
             "expiresAt": time.time() + int(result.get("expiresIn", "3600")),
         }
-        save_tokens(email, tokens)
+        self._save_session(email, tokens)
         logger.info("OAuth login success: %s via %s", email, provider_id)
         return user
 
@@ -409,7 +447,7 @@ class AuthClient:
     # ── Token refresh ─────────────────────────────────────────────
 
     def _refresh_token(self) -> str | None:
-        tokens = load_tokens()
+        tokens = self._session_tokens or load_tokens()
         if not tokens or "refreshToken" not in tokens:
             return None
         data = {
@@ -425,15 +463,18 @@ class AuthClient:
             tokens["idToken"] = body["id_token"]
             tokens["expiresAt"] = time.time() + int(body.get("expires_in", "3600"))
             tokens["refreshToken"] = body.get("refresh_token", tokens["refreshToken"])
-            save_tokens(get_stored_email(), tokens)
+            email = self._session_email or get_stored_email()
+            self._save_session(email, tokens)
             return body["id_token"]
         except requests.RequestException:
             return None
 
     def _get_id_token(self) -> str | None:
-        tokens = load_tokens()
+        tokens = self._session_tokens or load_tokens()
         if not tokens:
             return None
+        if self._session_tokens is None:
+            self._session_tokens = dict(tokens)
         if time.time() < tokens.get("expiresAt", 0) - 60:
             return tokens.get("idToken")
         return self._refresh_token()
@@ -447,11 +488,13 @@ class AuthClient:
     # ── Session management ────────────────────────────────────────
 
     def logout(self) -> None:
+        self._session_email = ""
+        self._session_tokens = None
         clear_tokens()
         logger.info("Logged out")
 
     def current_user(self) -> dict | None:
-        email = get_stored_email()
+        email = self._session_email or get_stored_email()
         if not email:
             return None
         tokens = load_tokens()
@@ -460,7 +503,7 @@ class AuthClient:
         return {"uid": tokens.get("uid", ""), "email": email}
 
     def is_authenticated(self) -> bool:
-        return get_stored_email() != "" or load_tokens() is not None
+        return bool(self._session_email or self._session_tokens or get_stored_email() or load_tokens())
 
     # ── Mock fallback ─────────────────────────────────────────────
 
@@ -468,7 +511,7 @@ class AuthClient:
         if not email:
             return None
         uid = f"uid_{hash(email) % 100000}"
-        save_tokens(email, {"uid": uid, "mock": True, "expiresAt": 9999999999})
+        self._save_session(email, {"uid": uid, "mock": True, "expiresAt": 9999999999})
         logger.info("Mock login: %s", email)
         return {"uid": uid, "email": email}
 
