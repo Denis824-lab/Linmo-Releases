@@ -8,6 +8,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -109,7 +110,8 @@ def download_installer(release: UpdateRelease, progress: Callable[[int, int], No
                 break
             except requests.RequestException:
                 if attempt == 2:
-                    raise
+                    _download_with_system_curl(release.url, temporary)
+                    break
                 time.sleep(1.5 * (attempt + 1))
 
         digest = hashlib.sha256()
@@ -123,6 +125,26 @@ def download_installer(release: UpdateRelease, progress: Callable[[int, int], No
     except Exception:
         temporary.unlink(missing_ok=True)
         raise
+
+
+def _download_with_system_curl(url: str, target: Path) -> None:
+    """Use Windows' network stack when a local Python TLS chain is blocked."""
+    curl = shutil.which("curl.exe") or shutil.which("curl")
+    if not curl:
+        raise RuntimeError("The secure download failed and system curl is unavailable.")
+    target.unlink(missing_ok=True)
+    completed = subprocess.run(
+        [curl, "--fail", "--location", "--retry", "3", "--retry-all-errors", "--output", str(target), url],
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=900,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+    )
+    if completed.returncode != 0:
+        target.unlink(missing_ok=True)
+        detail = (completed.stderr or completed.stdout).strip()
+        raise RuntimeError(f"System download failed: {detail or completed.returncode}")
 
 
 def launch_installer_after_exit(installer: Path) -> None:
