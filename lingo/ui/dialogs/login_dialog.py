@@ -746,7 +746,12 @@ class LoginDialog(QDialog):
             self.accept()
         else:
             error_code = result.get("error", "OAUTH_UNKNOWN_ERROR") if isinstance(result, dict) else "OAUTH_UNKNOWN_ERROR"
-            message_key = "login.oauth_setup" if error_code == "OAUTH_CLIENT_NOT_CONFIGURED" else "login.oauth_error"
+            setup_errors = {
+                "OAUTH_CLIENT_NOT_CONFIGURED",
+                "OAUTH_AUTH_DOMAIN_NOT_CONFIGURED",
+                "UNAUTHORIZED_DOMAIN",
+            }
+            message_key = "login.oauth_setup" if error_code in setup_errors else "login.oauth_error"
             QMessageBox.warning(self, t("common.error"), t(message_key))
 
     def get_user(self) -> dict | None:

@@ -385,16 +385,24 @@ class AuthClient:
     def _exchange_oauth_code(self, provider_id: str, code: str, redirect_uri: str, verifier: str = "") -> dict | None:
         token_data = self._exchange_code_for_token(provider_id, code, redirect_uri, verifier)
         if not token_data:
-            return None
+            return {"error": "OAUTH_TOKEN_EXCHANGE_FAILED"}
 
         id_token = token_data.get("id_token") or token_data.get("access_token")
         if not id_token:
             logger.warning("No id_token from %s", provider_id)
-            return None
+            return {"error": "OAUTH_ID_TOKEN_MISSING"}
 
-        # Firebase Auth REST validates this value as the IdP return URI.  The
-        # desktop flow is a loopback OAuth flow, not a web-hosted callback.
-        request_uri = "http://localhost"
+        request_uri = self._firebase_oauth_request_uri()
+        if not request_uri:
+            logger.error("Firebase Auth domain is unavailable for OAuth exchange")
+            return {"error": "OAUTH_AUTH_DOMAIN_NOT_CONFIGURED"}
+
+        # This is the return URI checked by Firebase, rather than the Google
+        # loopback callback above.  New Firebase projects do not implicitly
+        # authorise localhost, so sending ``http://localhost`` here makes an
+        # otherwise successful native Google login fail with UNAUTHORIZED_DOMAIN.
+        # The configured Firebase Auth domain is authorised by the project and
+        # is stable across every user machine.
         data = {
             "postBody": urllib.parse.urlencode({"id_token": id_token, "providerId": provider_id}),
             "requestUri": request_uri,
@@ -403,8 +411,9 @@ class AuthClient:
         }
         result = self._firebase_post("signInWithIdp", data)
         if result is None or "error" in result:
-            logger.warning("Firebase OAuth sign-in failed for %s: %s", provider_id, (result or {}).get("error", "no response"))
-            return None
+            error = str((result or {}).get("error", "OAUTH_FIREBASE_EXCHANGE_FAILED"))
+            logger.warning("Firebase OAuth sign-in failed for %s: %s", provider_id, error)
+            return {"error": _firebase_error_code(error)}
 
         email = result.get("email", f"oauth_{provider_id}")
         user = {"uid": result["localId"], "email": email}
@@ -417,6 +426,23 @@ class AuthClient:
         self._save_session(email, tokens)
         logger.info("OAuth login success: %s via %s", email, provider_id)
         return user
+
+    def _firebase_oauth_request_uri(self) -> str | None:
+        """Return Firebase's authorised HTTPS domain for an IdP assertion.
+
+        Google still redirects the browser to a temporary loopback listener.
+        Firebase only receives the resulting assertion and requires an
+        independently authorised request URI at this stage.
+        """
+        configured_domain = str(self._config.get("auth_domain", "")).strip()
+        if not configured_domain:
+            return None
+
+        candidate = configured_domain if "://" in configured_domain else f"https://{configured_domain}"
+        parsed = urllib.parse.urlparse(candidate)
+        if parsed.scheme != "https" or not parsed.netloc:
+            return None
+        return urllib.parse.urlunparse(("https", parsed.netloc, "", "", "", ""))
 
     def _exchange_code_for_token(self, provider_id: str, code: str, redirect_uri: str, verifier: str = "") -> dict | None:
         if provider_id == "google.com":

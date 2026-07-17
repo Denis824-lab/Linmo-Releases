@@ -117,8 +117,16 @@ def test_google_oauth_reports_missing_desktop_client_id(monkeypatch) -> None:
     assert client.login_with_google() == {"error": "OAUTH_CLIENT_NOT_CONFIGURED"}
 
 
-def test_google_oauth_uses_loopback_uri_for_firebase_exchange(monkeypatch) -> None:
-    client = _client(monkeypatch)
+def test_google_oauth_uses_authorized_firebase_domain_for_firebase_exchange(monkeypatch) -> None:
+    monkeypatch.setattr(
+        "lingo.account.auth._get_config",
+        lambda: {
+            "api_key": "public-test-key",
+            "auth_domain": "lingo-production-da31c.firebaseapp.com",
+            "environment": "beta",
+        },
+    )
+    client = AuthClient()
     seen: dict[str, object] = {}
 
     monkeypatch.setattr(client, "_exchange_code_for_token", lambda *args: {"id_token": "google-token"})
@@ -131,8 +139,14 @@ def test_google_oauth_uses_loopback_uri_for_firebase_exchange(monkeypatch) -> No
         "uid": "uid-1", "email": "person@example.com"
     }
     assert seen["endpoint"] == "signInWithIdp"
-    assert seen["data"]["requestUri"] == "http://localhost"
+    assert seen["data"]["requestUri"] == "https://lingo-production-da31c.firebaseapp.com"
     assert seen["data"]["postBody"] == "id_token=google-token&providerId=google.com"
+
+
+def test_google_oauth_rejects_invalid_firebase_auth_domain(monkeypatch) -> None:
+    client = _client(monkeypatch)
+
+    assert client._firebase_oauth_request_uri() is None
 
 
 def test_error_messages_are_specific_to_auth_operation() -> None:
