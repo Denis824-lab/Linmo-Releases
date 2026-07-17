@@ -13,7 +13,7 @@ APP_WEBSITE_URL = ""
 PRIVACY_POLICY_URL = ""
 TERMS_URL = ""
 
-GOOGLE_CLIENT_ID = ""
+GOOGLE_CLIENT_ID = "254327430166-o1t24nm5ehlluqj5ekeq31tegkdsduee.apps.googleusercontent.com"
 GOOGLE_CLIENT_SECRET = ""
 
 FACEBOOK_APP_ID = ""
