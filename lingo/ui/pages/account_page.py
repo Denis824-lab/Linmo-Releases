@@ -34,10 +34,13 @@ def _load_pricing() -> dict:
 
 
 class AccountPage(QWidget):
-    def __init__(self, parent: QWidget | None = None) -> None:
+    """Single account surface used by the sidebar and Settings."""
+
+    def __init__(self, parent: QWidget | None = None, *, show_title: bool = True) -> None:
         super().__init__(parent)
         self.setObjectName("account_page")
         self._auth = AuthClient()
+        self._show_title = show_title
         self._layout = QVBoxLayout(self)
         self._layout.setContentsMargins(24, 24, 24, 24)
         self._layout.setSpacing(12)
@@ -47,9 +50,10 @@ class AccountPage(QWidget):
     def _refresh(self) -> None:
         self._clear_layout(self._layout)
 
-        title = QLabel(t("account.title"), self)
-        title.setObjectName("account_title")
-        self._layout.addWidget(title)
+        if self._show_title:
+            title = QLabel(t("account.title"), self)
+            title.setObjectName("account_title")
+            self._layout.addWidget(title)
 
         if self._auth.is_authenticated():
             self._build_profile()

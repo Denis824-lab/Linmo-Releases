@@ -392,15 +392,18 @@ class AuthClient:
             logger.warning("No id_token from %s", provider_id)
             return None
 
-        request_uri = f"https://{self._config.get('auth_domain', '')}"
+        # Firebase Auth REST validates this value as the IdP return URI.  The
+        # desktop flow is a loopback OAuth flow, not a web-hosted callback.
+        request_uri = "http://localhost"
         data = {
-            "postBody": f"id_token={id_token}&providerId={provider_id}",
+            "postBody": urllib.parse.urlencode({"id_token": id_token, "providerId": provider_id}),
             "requestUri": request_uri,
             "returnSecureToken": True,
             "returnIdpCredential": True,
         }
         result = self._firebase_post("signInWithIdp", data)
         if result is None or "error" in result:
+            logger.warning("Firebase OAuth sign-in failed for %s: %s", provider_id, (result or {}).get("error", "no response"))
             return None
 
         email = result.get("email", f"oauth_{provider_id}")
@@ -444,9 +447,13 @@ class AuthClient:
             return None
 
         try:
-            resp = requests.post(token_url, data=data, timeout=15)
-            return resp.json()
-        except requests.RequestException as e:
+            resp = requests.post(token_url, data=data, timeout=(10, 30))
+            payload = resp.json()
+            if not resp.ok or not isinstance(payload, dict):
+                logger.warning("OAuth token exchange failed for %s (HTTP %s): %s", provider_id, resp.status_code, payload)
+                return None
+            return payload
+        except (requests.RequestException, ValueError) as e:
             logger.error("Token exchange failed for %s: %s", provider_id, e)
             return None
 

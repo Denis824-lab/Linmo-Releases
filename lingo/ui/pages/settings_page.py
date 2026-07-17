@@ -242,6 +242,10 @@ class SettingsPage(QWidget):
         return page
 
     def _build_account_tab(self) -> QWidget:
+        # Keep settings and sidebar account data on one authoritative surface.
+        from lingo.ui.pages.account_page import AccountPage
+        return AccountPage(show_title=False)
+
         page = QWidget()
         layout = QVBoxLayout(page)
         layout.setContentsMargins(_TAB_PADDING, _TAB_PADDING, _TAB_PADDING, _TAB_PADDING)

@@ -10,6 +10,7 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+import time
 from typing import Any, Callable
 
 import requests
@@ -78,26 +79,43 @@ def fetch_update(timeout: float = 5.0) -> UpdateRelease | None:
 
 
 def download_installer(release: UpdateRelease, progress: Callable[[int, int], None] | None = None) -> Path:
-    """Download an installer into LocalAppData and verify its SHA-256 digest."""
+    """Resume and verify an installer download from the official release CDN."""
     updates_dir = Path(os.environ.get("LOCALAPPDATA", Path.home())) / "Lingo" / "updates"
     updates_dir.mkdir(parents=True, exist_ok=True)
     target = updates_dir / f"Lingo-Setup-{release.version}.exe"
     temporary = target.with_suffix(".part")
-    digest = hashlib.sha256()
-    received = 0
     try:
-        with requests.get(release.url, stream=True, timeout=(5, 90), headers={"User-Agent": "Lingo-Updater"}) as response:
-            response.raise_for_status()
-            total = int(response.headers.get("Content-Length", "0") or 0)
-            with temporary.open("wb") as handle:
-                for chunk in response.iter_content(chunk_size=1024 * 256):
-                    if not chunk:
-                        continue
-                    handle.write(chunk)
-                    digest.update(chunk)
-                    received += len(chunk)
-                    if progress is not None:
-                        progress(received, total)
+        for attempt in range(3):
+            received = temporary.stat().st_size if temporary.exists() else 0
+            headers = {"User-Agent": "Lingo-Updater"}
+            if received:
+                headers["Range"] = f"bytes={received}-"
+            try:
+                with requests.get(release.url, stream=True, timeout=(10, 300), headers=headers) as response:
+                    if received and response.status_code == 200:
+                        temporary.unlink(missing_ok=True)
+                        received = 0
+                    response.raise_for_status()
+                    content_length = int(response.headers.get("Content-Length", "0") or 0)
+                    total = received + content_length if content_length else 0
+                    with temporary.open("ab" if received else "wb") as handle:
+                        for chunk in response.iter_content(chunk_size=1024 * 256):
+                            if not chunk:
+                                continue
+                            handle.write(chunk)
+                            received += len(chunk)
+                            if progress is not None:
+                                progress(received, total)
+                break
+            except requests.RequestException:
+                if attempt == 2:
+                    raise
+                time.sleep(1.5 * (attempt + 1))
+
+        digest = hashlib.sha256()
+        with temporary.open("rb") as handle:
+            for block in iter(lambda: handle.read(1024 * 1024), b""):
+                digest.update(block)
         if digest.hexdigest().lower() != release.sha256:
             raise ValueError("The installer checksum does not match the official release.")
         temporary.replace(target)

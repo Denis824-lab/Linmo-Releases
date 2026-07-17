@@ -117,6 +117,24 @@ def test_google_oauth_reports_missing_desktop_client_id(monkeypatch) -> None:
     assert client.login_with_google() == {"error": "OAUTH_CLIENT_NOT_CONFIGURED"}
 
 
+def test_google_oauth_uses_loopback_uri_for_firebase_exchange(monkeypatch) -> None:
+    client = _client(monkeypatch)
+    seen: dict[str, object] = {}
+
+    monkeypatch.setattr(client, "_exchange_code_for_token", lambda *args: {"id_token": "google-token"})
+    monkeypatch.setattr(client, "_firebase_post", lambda endpoint, data: seen.update(endpoint=endpoint, data=data) or {
+        "localId": "uid-1", "idToken": "firebase-token", "refreshToken": "refresh-token", "email": "person@example.com"
+    })
+    monkeypatch.setattr(client, "_save_session", lambda *args: None)
+
+    assert client._exchange_oauth_code("google.com", "code", "http://localhost:42100", "verifier") == {
+        "uid": "uid-1", "email": "person@example.com"
+    }
+    assert seen["endpoint"] == "signInWithIdp"
+    assert seen["data"]["requestUri"] == "http://localhost"
+    assert seen["data"]["postBody"] == "id_token=google-token&providerId=google.com"
+
+
 def test_error_messages_are_specific_to_auth_operation() -> None:
     assert _auth_error_key("EMAIL_EXISTS", "register") == "login.error_exists"
     assert _auth_error_key("INVALID_EMAIL", "register") == "login.error_invalid_email"
