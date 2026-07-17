@@ -67,8 +67,10 @@ RELEASE_CHANNEL = "beta"
 ```
 
 Для desktop Google OAuth создайте в Google Cloud Console OAuth client типа
-**Desktop app**. Не добавляйте `GOOGLE_CLIENT_SECRET` в EXE: desktop-клиент
-использует PKCE.
+**Desktop app** использует PKCE. Если Google для созданного Desktop OAuth
+client требует `client_secret` при обмене кода, задайте его только в
+gitignored `lingo/config/secrets.py`: клиент передаст значение исключительно
+в HTTPS-запросе к Google. Не коммитьте и не публикуйте этот файл.
 
 Проверьте запуск:
 

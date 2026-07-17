@@ -117,6 +117,79 @@ def test_google_oauth_reports_missing_desktop_client_id(monkeypatch) -> None:
     assert client.login_with_google() == {"error": "OAUTH_CLIENT_NOT_CONFIGURED"}
 
 
+def test_google_oauth_token_exchange_sends_configured_client_secret(monkeypatch) -> None:
+    monkeypatch.setattr(
+        "lingo.account.auth._get_config",
+        lambda: {
+            "api_key": "public-test-key",
+            "google_client_id": "desktop-client.apps.googleusercontent.com",
+            "google_client_secret": "local-desktop-credential",
+            "environment": "beta",
+        },
+    )
+    client = AuthClient()
+    captured: dict[str, object] = {}
+
+    class _TokenResponse:
+        ok = True
+        status_code = 200
+
+        @staticmethod
+        def json() -> dict:
+            return {"id_token": "google-token"}
+
+    def post(url, **kwargs):
+        captured["url"] = url
+        captured.update(kwargs)
+        return _TokenResponse()
+
+    monkeypatch.setattr("lingo.account.auth.requests.post", post)
+
+    assert client._exchange_code_for_token("google.com", "code", "http://localhost:42100", "verifier") == {
+        "id_token": "google-token"
+    }
+    assert captured["url"] == "https://oauth2.googleapis.com/token"
+    assert captured["data"] == {
+        "code": "code",
+        "client_id": "desktop-client.apps.googleusercontent.com",
+        "client_secret": "local-desktop-credential",
+        "redirect_uri": "http://localhost:42100",
+        "grant_type": "authorization_code",
+        "code_verifier": "verifier",
+    }
+
+
+def test_google_oauth_token_exchange_omits_blank_client_secret(monkeypatch) -> None:
+    monkeypatch.setattr(
+        "lingo.account.auth._get_config",
+        lambda: {
+            "api_key": "public-test-key",
+            "google_client_id": "desktop-client.apps.googleusercontent.com",
+            "google_client_secret": "   ",
+            "environment": "beta",
+        },
+    )
+    client = AuthClient()
+    captured: dict[str, object] = {}
+
+    class _TokenResponse:
+        ok = True
+        status_code = 200
+
+        @staticmethod
+        def json() -> dict:
+            return {"id_token": "google-token"}
+
+    monkeypatch.setattr(
+        "lingo.account.auth.requests.post",
+        lambda _url, **kwargs: captured.update(kwargs) or _TokenResponse(),
+    )
+
+    client._exchange_code_for_token("google.com", "code", "http://localhost:42100", "verifier")
+
+    assert "client_secret" not in captured["data"]
+
+
 def test_google_oauth_uses_authorized_firebase_domain_for_firebase_exchange(monkeypatch) -> None:
     monkeypatch.setattr(
         "lingo.account.auth._get_config",

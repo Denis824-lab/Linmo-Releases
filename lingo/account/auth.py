@@ -447,6 +447,7 @@ class AuthClient:
     def _exchange_code_for_token(self, provider_id: str, code: str, redirect_uri: str, verifier: str = "") -> dict | None:
         if provider_id == "google.com":
             client_id = self._config.get("google_client_id", "")
+            client_secret = self._config.get("google_client_secret", "").strip()
             token_url = "https://oauth2.googleapis.com/token"
             data = {
                 "code": code,
@@ -454,6 +455,12 @@ class AuthClient:
                 "redirect_uri": redirect_uri,
                 "grant_type": "authorization_code",
             }
+            # PKCE protects the authorization code. Some Google Desktop OAuth
+            # clients additionally require their client credential at the
+            # token endpoint. It is read only from the ignored local config,
+            # never logged, and is sent only to Google's HTTPS endpoint.
+            if client_secret:
+                data["client_secret"] = client_secret
             if verifier:
                 data["code_verifier"] = verifier
         elif provider_id == "facebook.com":
