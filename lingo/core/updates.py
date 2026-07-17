@@ -126,14 +126,12 @@ def download_installer(release: UpdateRelease, progress: Callable[[int, int], No
 
 
 def launch_installer_after_exit(installer: Path) -> None:
-    """Run Inno Setup only after this process has released its installed files."""
+    """Start the verified Inno Setup package without shell command parsing."""
     if not installer.is_file():
         raise FileNotFoundError(installer)
-    comspec = os.environ.get("COMSPEC", "cmd.exe")
-    application = Path(sys.executable) if getattr(sys, "frozen", False) else Path(os.environ.get("LOCALAPPDATA", Path.home())) / "Programs" / "Lingo" / "Lingo.exe"
-    command = (
-        f'timeout /t 2 /nobreak > nul & "{installer}" /VERYSILENT '
-        f'/SUPPRESSMSGBOXES /NORESTART & start "" "{application}"'
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "DETACHED_PROCESS", 0)
+    subprocess.Popen(
+        [str(installer), "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART"],
+        close_fds=True,
+        creationflags=flags,
     )
-    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-    subprocess.Popen([comspec, "/d", "/c", command], close_fds=True, creationflags=flags)

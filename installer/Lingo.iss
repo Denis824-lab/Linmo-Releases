@@ -40,4 +40,4 @@ Name: "{autodesktop}\Lingo"; Filename: "{app}\Lingo.exe"; Tasks: desktopicon
 Name: "desktopicon"; Description: "Создать ярлык на рабочем столе"; GroupDescription: "Дополнительно:"; Flags: unchecked
 
 [Run]
-Filename: "{app}\Lingo.exe"; Description: "Запустить Lingo"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\Lingo.exe"; Description: "Запустить Lingo"; Flags: nowait

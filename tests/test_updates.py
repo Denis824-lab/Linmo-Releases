@@ -1,4 +1,6 @@
-from lingo.core.updates import fetch_update, version_key
+from pathlib import Path
+
+from lingo.core.updates import fetch_update, launch_installer_after_exit, version_key
 
 
 def test_stable_version_is_newer_than_matching_beta() -> None:
@@ -39,3 +41,17 @@ def test_manifest_update_is_detected_before_login(monkeypatch) -> None:
 
     assert release is not None
     assert release.version == "0.1.0-beta.10"
+
+
+def test_installer_starts_directly_without_cmd_shell(monkeypatch, tmp_path) -> None:
+    installer = tmp_path / "Lingo-Setup.exe"
+    installer.touch()
+    calls: list[tuple[list[str], dict]] = []
+    monkeypatch.setattr(
+        "lingo.core.updates.subprocess.Popen",
+        lambda args, **kwargs: calls.append((args, kwargs)),
+    )
+
+    launch_installer_after_exit(Path(installer))
+
+    assert calls[0][0] == [str(installer), "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART"]
