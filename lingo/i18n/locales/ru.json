@@ -186,6 +186,7 @@
   "settings.general_export_success": "Настройки экспортированы",
   "settings.general_import_success": "Настройки импортированы",
   "settings.general_import_error": "Ошибка импорта настроек",
+  "settings.version_label": "Версия приложения",
   "settings.account_placeholder": "Вход / регистрация, статус подписки, hardware ID,\nактивация по master-key.",
 
   "tray.show": "Показать окно",

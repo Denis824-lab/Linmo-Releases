@@ -186,6 +186,7 @@
   "settings.general_export_success": "Settings exported",
   "settings.general_import_success": "Settings imported",
   "settings.general_import_error": "Import error",
+  "settings.version_label": "App version",
   "settings.account_placeholder": "Login / registration, subscription status, hardware ID,\nactivation via master-key.",
 
   "tray.show": "Show window",

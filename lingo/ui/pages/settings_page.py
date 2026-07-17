@@ -121,6 +121,19 @@ class SettingsPage(QWidget):
         io_row.addStretch(1)
         layout.addLayout(io_row)
 
+        layout.addSpacing(18)
+        from lingo.core.updates import current_version
+
+        version_card = QLabel(
+            f"<b>{t('settings.version_label')}</b><br>"
+            f"<span style='font-size:18px; font-weight:700'>{current_version()}</span>",
+            page,
+        )
+        version_card.setObjectName("settings_version_card")
+        version_card.setTextFormat(Qt.TextFormat.RichText)
+        version_card.setContentsMargins(16, 12, 16, 12)
+        layout.addWidget(version_card)
+
         layout.addStretch(1)
         return page
 
@@ -400,6 +413,10 @@ class SettingsPage(QWidget):
             QWidget#settings_page {{ background: {p["base"]}; }}
             QLabel#settings_title {{
                 font-size: 24px; font-weight: 700; color: {p["text"]};
+            }}
+            QLabel#settings_version_card {{
+                background: {p["accent_soft"]}; color: {p["text"]};
+                border: 1px solid {p["accent"]}; border-radius: 14px;
             }}
             QTabWidget::pane {{
                 border: 1px solid {p["tab_border"]}; background: {p["surface_elevated"]};
