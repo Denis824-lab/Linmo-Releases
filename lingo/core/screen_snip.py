@@ -85,11 +85,19 @@ def _single_object_array(item: ctypes.c_void_p):
         _fields_ = [("vtable", ctypes.POINTER(VTable)), ("references", ctypes.c_ulong)]
 
     object_array = ObjectArray()
+    import uuid
+    supported_iids = {
+        uuid.UUID("00000000-0000-0000-c000-000000000046").bytes_le,
+        uuid.UUID("92ca9dcd-5622-4bba-a805-5e9f541bd8c9").bytes_le,
+    }
 
     @query_type
     def query_interface(this, _iid, output):
         if not output:
             return -2147467261  # E_POINTER
+        if not _iid or ctypes.string_at(_iid, 16) not in supported_iids:
+            output[0] = None
+            return -2147467262  # E_NOINTERFACE
         output[0] = ctypes.cast(ctypes.pointer(object_array), ctypes.c_void_p)
         object_array.references += 1
         return 0
@@ -185,6 +193,23 @@ def install_windows_jump_list(title: str, description: str) -> bool:
         for method, value in ((set_path, executable), (set_arguments, arguments), (set_description, description), (set_working_dir, str(Path(executable).parent))):
             if not _hr_ok(method(link, value)):
                 raise OSError("Could not configure the screen snip task")
+
+        property_store = ctypes.c_void_p()
+        query_link = _com_method(link, 0, ctypes.c_long, ctypes.c_void_p, ctypes.POINTER(ctypes.c_void_p))
+        if _hr_ok(query_link(link, guid("886d8eeb-8cf2-4446-8d02-cdba1dbdcf99"), ctypes.byref(property_store))):
+            class PropertyKey(ctypes.Structure):
+                _fields_ = [("fmtid", ctypes.c_byte * 16), ("pid", ctypes.c_ulong)]
+            class PropVariant(ctypes.Structure):
+                _fields_ = [("vt", ctypes.c_ushort), ("reserved1", ctypes.c_ushort), ("reserved2", ctypes.c_ushort), ("reserved3", ctypes.c_ushort), ("value", ctypes.c_void_p)]
+            title_buffer = ctypes.create_unicode_buffer(title)
+            key = PropertyKey(guid("f29f85e0-4ff9-1068-ab91-08002b27b3d9"), 2)
+            value = PropVariant(31, 0, 0, 0, ctypes.cast(title_buffer, ctypes.c_void_p))  # VT_LPWSTR
+            set_value = _com_method(property_store, 6, ctypes.c_long, ctypes.POINTER(PropertyKey), ctypes.POINTER(PropVariant))
+            commit_store = _com_method(property_store, 7, ctypes.c_long)
+            if not _hr_ok(set_value(property_store, ctypes.byref(key), ctypes.byref(value))) or not _hr_ok(commit_store(property_store)):
+                _release_com(property_store)
+                raise OSError("Could not set the screen snip task title")
+            _release_com(property_store)
 
         object_array, object_array_vtable, object_array_callbacks = _single_object_array(link)
         add_tasks = _com_method(destination_list, 7, ctypes.c_long, ctypes.c_void_p)
