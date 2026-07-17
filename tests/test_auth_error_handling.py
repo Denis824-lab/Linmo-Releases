@@ -111,6 +111,12 @@ def test_email_verification_uses_fresh_session_token_before_persistence(monkeypa
     assert client.is_email_verified() is True
 
 
+def test_google_oauth_reports_missing_desktop_client_id(monkeypatch) -> None:
+    client = _client(monkeypatch)
+
+    assert client.login_with_google() == {"error": "OAUTH_CLIENT_NOT_CONFIGURED"}
+
+
 def test_error_messages_are_specific_to_auth_operation() -> None:
     assert _auth_error_key("EMAIL_EXISTS", "register") == "login.error_exists"
     assert _auth_error_key("INVALID_EMAIL", "register") == "login.error_invalid_email"

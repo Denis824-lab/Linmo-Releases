@@ -314,6 +314,7 @@
   "login.password_short": "Password must be at least 6 characters",
   "login.password_mismatch": "Passwords do not match",
   "login.oauth_error": "Provider authorization error",
+  "login.oauth_setup": "Google sign-in is not available yet because this app needs configuration. Please contact Lingo support.",
   "login.oauth_loading": "Opening browser for authorization…",
 
   "master_key.title": "Activate Master Key",

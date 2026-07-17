@@ -244,7 +244,7 @@ class _AuthBackdrop(QFrame):
 
 
 class _OAuthWorker(QThread):
-    finished = Signal(dict)
+    finished = Signal(object)
 
     def __init__(self, auth: AuthClient, provider: str, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -252,11 +252,15 @@ class _OAuthWorker(QThread):
         self._provider = provider
 
     def run(self) -> None:
-        method = getattr(self._auth, f"login_with_{self._provider}", None)
-        if method:
-            result = method()
-            if result:
-                self.finished.emit(result)
+        try:
+            method = getattr(self._auth, f"login_with_{self._provider}", None)
+            result = method() if method else {"error": "OAUTH_PROVIDER_UNSUPPORTED"}
+        except Exception:
+            logger.exception("OAuth worker failed for provider %s", self._provider)
+            result = {"error": "OAUTH_INTERNAL_ERROR"}
+        # A missing signal on failure left the dialog visually inert. Always
+        # notify the UI so it can restore the button and show an honest error.
+        self.finished.emit(result)
 
 
 class _AuthWorker(QThread):
@@ -322,6 +326,7 @@ class LoginDialog(QDialog):
         self._result_user: dict | None = None
         self._oauth_worker: _OAuthWorker | None = None
         self._auth_worker: _AuthWorker | None = None
+        self._oauth_button: QPushButton | None = None
         self._page_fade: QPropertyAnimation | None = None
 
         self._setup_ui()
@@ -581,7 +586,7 @@ class LoginDialog(QDialog):
         if icon is not None:
             button.setIcon(icon)
             button.setIconSize(QSize(19, 19))
-        button.clicked.connect(lambda: self._on_oauth("google"))
+        button.clicked.connect(lambda checked=False, source=button: self._on_oauth("google", source))
         return button
 
     def _show_page(self, index: int) -> None:
@@ -714,23 +719,35 @@ class LoginDialog(QDialog):
             return
         self._start_auth_operation("resend_verification")
 
-    def _on_oauth(self, provider: str) -> None:
+    def _on_oauth(self, provider: str, button: QPushButton | None = None) -> None:
+        if self._oauth_worker is not None and self._oauth_worker.isRunning():
+            return
         if self._auth.is_mock:
             user = self._auth.login(f"oauth_{provider}@mock.com", "mock")
             if user:
                 self._result_user = user
                 self.accept()
             return
+        self._oauth_button = button
+        if self._oauth_button is not None:
+            self._oauth_button.setEnabled(False)
+            self._oauth_button.setText(t("login.oauth_loading"))
         self._oauth_worker = _OAuthWorker(self._auth, provider, self)
         self._oauth_worker.finished.connect(self._on_oauth_done)
         self._oauth_worker.start()
 
-    def _on_oauth_done(self, user: dict) -> None:
-        if user:
-            self._result_user = user
+    def _on_oauth_done(self, result: object) -> None:
+        if self._oauth_button is not None:
+            self._oauth_button.setEnabled(True)
+            self._oauth_button.setText("Продолжить с Google")
+            self._oauth_button = None
+        if isinstance(result, dict) and result and not result.get("error"):
+            self._result_user = result
             self.accept()
         else:
-            QMessageBox.warning(self, t("common.error"), t("login.oauth_error"))
+            error_code = result.get("error", "OAUTH_UNKNOWN_ERROR") if isinstance(result, dict) else "OAUTH_UNKNOWN_ERROR"
+            message_key = "login.oauth_setup" if error_code == "OAUTH_CLIENT_NOT_CONFIGURED" else "login.oauth_error"
+            QMessageBox.warning(self, t("common.error"), t(message_key))
 
     def get_user(self) -> dict | None:
         return self._result_user

@@ -297,30 +297,43 @@ class AuthClient:
         if self._is_mock:
             return self._mock_login(f"oauth_{provider_id}")
 
-        port = self._find_free_port()
-        redirect_uri = f"http://localhost:{port}"
+        if provider_id == "google.com" and not self._config.get("google_client_id", "").strip():
+            logger.error("Google OAuth cannot start: Desktop OAuth client ID is not configured")
+            return {"error": "OAUTH_CLIENT_NOT_CONFIGURED"}
 
+        server_result: dict = {}
+        # Let the OS select and reserve the loopback port atomically. Finding a
+        # free port first leaves a race window in which another process can take it.
+        server = _OAuthServer(0, server_result)
+        redirect_uri = f"http://localhost:{server.server_port}"
         verifier = secrets.token_urlsafe(64) if provider_id == "google.com" else ""
         auth_url = self._build_oauth_url(provider_id, redirect_uri, verifier)
         if not auth_url:
-            return None
+            server.server_close()
+            return {"error": "OAUTH_CONFIGURATION_ERROR"}
 
-        server_result: dict = {}
-        server = _OAuthServer(port, server_result)
         server_thread = Thread(target=server.serve_forever, daemon=True)
         server_thread.start()
+        try:
+            if not webbrowser.open(auth_url, new=1, autoraise=True):
+                logger.error("Could not open the system browser for %s OAuth", provider_id)
+                return {"error": "OAUTH_BROWSER_UNAVAILABLE"}
+            server.wait_for_code(timeout=120)
+        finally:
+            server.shutdown()
+            server.server_close()
 
-        webbrowser.open(auth_url)
-        server.wait_for_code(timeout=120)
-        server.shutdown()
-        server.server_close()
+        callback_error = server_result.get("error")
+        if callback_error:
+            logger.warning("OAuth callback failed for %s: %s", provider_id, callback_error)
+            return {"error": "OAUTH_CANCELLED"}
 
         code = server_result.get("code")
         if not code:
             logger.warning("OAuth flow cancelled or timed out for %s", provider_id)
-            return None
+            return {"error": "OAUTH_TIMEOUT"}
 
-        return self._exchange_oauth_code(provider_id, code, redirect_uri, verifier)
+        return self._exchange_oauth_code(provider_id, code, redirect_uri, verifier) or {"error": "OAUTH_EXCHANGE_FAILED"}
 
     def _build_oauth_url(self, provider_id: str, redirect_uri: str, verifier: str = "") -> str | None:
         if provider_id == "google.com":
@@ -437,13 +450,6 @@ class AuthClient:
             logger.error("Token exchange failed for %s: %s", provider_id, e)
             return None
 
-    @staticmethod
-    def _find_free_port() -> int:
-        import socket
-        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
-            s.bind(("127.0.0.1", 0))
-            return s.getsockname()[1]
-
     # ── Token refresh ─────────────────────────────────────────────
 
     def _refresh_token(self) -> str | None:
@@ -526,6 +532,7 @@ class _OAuthCallbackHandler(BaseHTTPRequestHandler):
         parsed = urllib.parse.urlparse(self.path)
         params = urllib.parse.parse_qs(parsed.query)
         code = params.get("code", [None])[0]
+        error = params.get("error", [None])[0]
         if code:
             self.server.result["code"] = code  # type: ignore[attr-defined]
             self.server.completed.set()  # type: ignore[attr-defined]
@@ -533,6 +540,13 @@ class _OAuthCallbackHandler(BaseHTTPRequestHandler):
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.end_headers()
             self.wfile.write(b"<html><body><h2>Authorized. Close this tab.</h2></body></html>")
+        elif error:
+            self.server.result["error"] = error  # type: ignore[attr-defined]
+            self.server.completed.set()  # type: ignore[attr-defined]
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.end_headers()
+            self.wfile.write(b"<html><body><h2>Authorization was cancelled. You can close this tab.</h2></body></html>")
         else:
             self.send_response(400)
             self.end_headers()
