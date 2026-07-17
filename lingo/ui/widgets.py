@@ -181,7 +181,15 @@ class AppButton(QPushButton):
             # Lucide paths have uneven visual bounds inside their 24px viewBox.
             # This small optical correction aligns the visible stroke with text,
             # not merely the invisible SVG canvas.
-            icon_rect = QRectF(start_x + 2, (self.height() - icon_side) / 2 + 2, icon_side, icon_side)
+            # Textless compact buttons need geometric centring.  The optical
+            # correction is only appropriate when a glyph is paired with text.
+            optical_offset = 2 if text else 0
+            icon_rect = QRectF(
+                start_x + optical_offset,
+                (self.height() - icon_side) / 2 + optical_offset,
+                icon_side,
+                icon_side,
+            )
 
             device_pixel_ratio = self.devicePixelRatioF()
             pixel_side = max(1, round(icon_side * device_pixel_ratio))

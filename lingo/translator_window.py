@@ -58,6 +58,7 @@ from PySide6.QtGui import (
     QImage,
     QKeySequence,
     QPainter,
+    QPainterPath,
     QPen,
     QPixmap,
 )
@@ -111,6 +112,36 @@ ASSETS_DIR = os.path.join(os.path.dirname(APP_DIR), "assets")
 def _asset_icon(filename: str) -> QIcon:
     """Load a toolbar SVG; AppButton applies the active theme colour at paint time."""
     return QIcon(os.path.join(ASSETS_DIR, filename))
+
+
+def _compact_action_icon(action: str) -> QIcon:
+    """Return a raster-safe action glyph for custom-painted compact buttons."""
+    pixmap = QPixmap(24, 24)
+    pixmap.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(pixmap)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    painter.setPen(QPen(QColor("#ffffff"), 2.0, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
+    painter.setBrush(Qt.BrushStyle.NoBrush)
+
+    if action == "mic":
+        painter.drawRoundedRect(QRect(9, 2, 6, 13), 3, 3)
+        painter.drawArc(QRect(5, 7, 14, 13), 200 * 16, 140 * 16)
+        painter.drawLine(12, 20, 12, 22)
+        painter.drawLine(8, 22, 16, 22)
+    elif action == "speaker":
+        body = QPainterPath()
+        body.moveTo(4, 9)
+        body.lineTo(8, 9)
+        body.lineTo(13, 5)
+        body.lineTo(13, 19)
+        body.lineTo(8, 15)
+        body.lineTo(4, 15)
+        body.closeSubpath()
+        painter.drawPath(body)
+        painter.drawArc(QRect(11, 7, 8, 10), -55 * 16, 110 * 16)
+        painter.drawArc(QRect(12, 4, 11, 16), -55 * 16, 110 * 16)
+    painter.end()
+    return QIcon(pixmap)
 
 # Горячие клавиши по умолчанию (пользователь может изменить в настройках).
 DEFAULT_HOTKEYS = {
@@ -1172,7 +1203,7 @@ class TranslatorWindow(QMainWindow):
         self.voice_btn = AppButton("🎤")
         self.voice_btn.setObjectName("compact_action_button")
         self.voice_btn.setCheckable(True)
-        self.voice_btn.setIcon(_asset_icon("mic.svg"))
+        self.voice_btn.setIcon(_compact_action_icon("mic"))
         self.voice_btn.setText("")
         self.voice_btn.setToolTip(t("translator.voice_tooltip"))
         self.voice_btn.clicked.connect(self.toggle_voice)
@@ -1180,7 +1211,7 @@ class TranslatorWindow(QMainWindow):
 
         self.speak_btn = AppButton("🔊")
         self.speak_btn.setObjectName("compact_action_button")
-        self.speak_btn.setIcon(_asset_icon("volume-2.svg"))
+        self.speak_btn.setIcon(_compact_action_icon("speaker"))
         self.speak_btn.setText("")
         self.speak_btn.setToolTip(t("translator.speak_tooltip"))
         self.speak_btn.clicked.connect(self.speak_translation)
