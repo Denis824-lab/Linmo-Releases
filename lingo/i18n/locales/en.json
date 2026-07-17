@@ -454,6 +454,9 @@
   "screen.term_glossary_added": "Term added to glossary",
   "screen.term_glossary_error": "Could not add term: {error}",
   "screen.translation_stats": "Regions: {translated} translated, {preserved} preserved, {uncertain} uncertain",
+  "screen.snip_task": "Create screen snip",
+  "screen.snip_task_description": "Select a screen area and translate it in Lingo immediately.",
+  "screen.snip_hint": "Select an area to translate. Esc cancels.",
 
   "cloud_sync.title": "Cloud Synchronization",
   "cloud_sync.desc": "Sync history, favorites, and glossary between devices via Firebase.",

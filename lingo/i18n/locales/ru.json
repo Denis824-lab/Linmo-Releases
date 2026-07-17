@@ -454,6 +454,9 @@
   "screen.term_glossary_added": "Термин добавлен в глоссарий",
   "screen.term_glossary_error": "Не удалось добавить термин: {error}",
   "screen.translation_stats": "Области: переведено {translated}, сохранено {preserved}, сомнительных {uncertain}",
+  "screen.snip_task": "Создать вырезку экрана",
+  "screen.snip_task_description": "Выделить область экрана и сразу перевести её в Lingo.",
+  "screen.snip_hint": "Выделите область для перевода. Esc — отмена.",
 
   "cloud_sync.title": "Облачная синхронизация",
   "cloud_sync.desc": "Синхронизируйте историю, избранное и глоссарий между устройствами через Firebase.",

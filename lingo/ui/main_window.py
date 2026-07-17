@@ -275,6 +275,16 @@ class MainWindow(QMainWindow):
             translator.shutdown()
         QApplication.quit()
 
+    def start_screen_snip(self) -> None:
+        """Start the shared capture flow requested by the Windows Jump List."""
+        translator_page = self._pages.get("translator")
+        if not isinstance(translator_page, TranslatorPage):
+            return
+        self.showNormal()
+        self.activateWindow()
+        self.raise_()
+        translator_page.window_widget.start_screen_capture()
+
     # ---------------------------------------------------------- тема
     def _apply_theme(self) -> None:
         mode = self._theme_mode

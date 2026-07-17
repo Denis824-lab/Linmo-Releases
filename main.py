@@ -19,6 +19,14 @@ from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QApplication
 
 from lingo.core.logging import setup_logging
+from lingo.core.screen_snip import (
+    ScreenSnipCommandServer,
+    enable_windows_dpi_awareness,
+    install_windows_jump_list,
+    is_screen_snip_request,
+    send_screen_snip_request,
+    set_windows_app_user_model_id,
+)
 from lingo.i18n import init_i18n
 from lingo.ui.main_window import MainWindow
 
@@ -56,6 +64,9 @@ def main() -> None:
     setup_logging(level=logging.INFO)
     logger = logging.getLogger("lingo.startup")
 
+    screen_snip_requested = is_screen_snip_request()
+    enable_windows_dpi_awareness()
+    set_windows_app_user_model_id()
     app = QApplication(sys.argv)
     app.setApplicationName("Lingo")
 
@@ -63,11 +74,18 @@ def main() -> None:
     _s = QSettings("Lingo", "Lingo")
     init_i18n(_s.value("language", "auto"))
 
+    if screen_snip_requested and send_screen_snip_request():
+        logger.info("Screen snip request forwarded to the running Lingo instance")
+        return
+
     logger.info("Запуск Lingo (язык: %s)", _s.value("language", "auto"))
 
     icon = _load_app_icon()
     if icon:
         app.setWindowIcon(icon)
+
+    from lingo.i18n import t
+    install_windows_jump_list(t("screen.snip_task"), t("screen.snip_task_description"))
 
     # Check before authentication as well: a broken sign-in flow must never
     # prevent an installed client from receiving the fix that resolves it.
@@ -150,6 +168,12 @@ def main() -> None:
             sys.exit(0)
 
     window = MainWindow(icon=icon)
+    screen_snip_server = ScreenSnipCommandServer(app)
+    if screen_snip_server.listen():
+        screen_snip_server.screen_snip_requested.connect(window.start_screen_snip)
+    else:
+        logger.warning("Screen snip IPC server is unavailable; another Lingo process may be starting")
+    app._lingo_screen_snip_server = screen_snip_server
     window.show()
     logger.info("Главное окно отображено")
 
@@ -158,6 +182,9 @@ def main() -> None:
         dlg = OnboardingDialog(window)
         dlg.exec()
         _s.setValue("onboarding_done", True)
+
+    if screen_snip_requested:
+        QTimer.singleShot(450, window.start_screen_snip)
 
     sys.exit(app.exec())
 

@@ -314,6 +314,20 @@ def _pil_to_qpixmap(image: Image.Image) -> QPixmap:
     return QPixmap.fromImage(qimage.copy())
 
 
+def crop_screen_selection(
+    full_image: Image.Image, widget_size, widget_rect: QRect
+) -> Image.Image | None:
+    """Map a selection in the virtual-desktop overlay back to screenshot pixels."""
+    width = max(1, int(widget_size.width()))
+    height = max(1, int(widget_size.height()))
+    rect = widget_rect.normalized()
+    x0 = max(0, min(full_image.width, round(rect.x() * full_image.width / width)))
+    y0 = max(0, min(full_image.height, round(rect.y() * full_image.height / height)))
+    x1 = max(0, min(full_image.width, round((rect.x() + rect.width()) * full_image.width / width)))
+    y1 = max(0, min(full_image.height, round((rect.y() + rect.height()) * full_image.height / height)))
+    return full_image.crop((x0, y0, x1, y1)) if x1 > x0 and y1 > y0 else None
+
+
 class SnippingOverlay(QWidget):
     """Окно на весь экран для выделения области мышью (показывает замороженный
     снимок, что надёжно работает при любом масштабировании экрана)."""
@@ -342,7 +356,7 @@ class SnippingOverlay(QWidget):
         painter.setPen(QColor(255, 255, 255))
         painter.drawText(self.rect().adjusted(0, 24, 0, 0),
                          Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignHCenter,
-                         "Выделите область с текстом мышью.  Esc — отмена.")
+                         t("screen.snip_hint"))
         if not self._rect.isNull():
             painter.drawPixmap(self._rect, self._bg, self._to_image_rect(self._rect))
             painter.setPen(QPen(QColor(0, 170, 255), 2))
@@ -370,16 +384,11 @@ class SnippingOverlay(QWidget):
             self.captured.emit(None)
             self.close()
             return
-        img_rect = self._to_image_rect(rect)
-        x0 = max(0, min(self._full.width, img_rect.x()))
-        y0 = max(0, min(self._full.height, img_rect.y()))
-        x1 = max(0, min(self._full.width, img_rect.x() + img_rect.width()))
-        y1 = max(0, min(self._full.height, img_rect.y() + img_rect.height()))
-        if x1 <= x0 or y1 <= y0:
+        crop = crop_screen_selection(self._full, self.size(), rect)
+        if crop is None:
             self.captured.emit(None)
             self.close()
             return
-        crop = self._full.crop((x0, y0, x1, y1))
         self.captured.emit(crop)
         self.close()
 
@@ -2024,28 +2033,35 @@ class TranslatorWindow(QMainWindow):
                 t("account.license_limit_reached", feature=t("common.ocr")))
             return
         self.mascot_state_requested.emit("SCANNING")
-        self.showMinimized()
+        host = self.window()
+        if host is self:
+            self.showMinimized()
+        else:
+            host.hide()
         QTimer.singleShot(250, self._do_capture)
 
     def _do_capture(self) -> None:
         try:
             full = grab_full_screen()
         except Exception as exc:
-            self.showNormal()
+            self.window().showNormal()
             self.mascot_state_requested.emit("IDLE")
             QMessageBox.warning(self, t("translator.ocr_error_title"), t("translator.ocr_capture_error", error=exc))
             return
         geometry = QGuiApplication.primaryScreen().virtualGeometry()
         self._overlay = SnippingOverlay(full, geometry)
         self._overlay.captured.connect(self._on_region_captured)
-        self._overlay.showFullScreen()
+        # `showFullScreen()` chooses one monitor. A normal top-level tool
+        # window with virtual-desktop geometry spans every connected display.
+        self._overlay.show()
         self._overlay.activateWindow()
         self._overlay.raise_()
 
     def _on_region_captured(self, image) -> None:
-        self.showNormal()
-        self.activateWindow()
-        self.raise_()
+        host = self.window() if hasattr(self, "window") else self
+        host.showNormal()
+        host.activateWindow()
+        host.raise_()
         if image is None:
             self.status.showMessage(t("translator.status_cancelled"))
             self.mascot_state_requested.emit("IDLE")
