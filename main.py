@@ -69,6 +69,41 @@ def main() -> None:
     if icon:
         app.setWindowIcon(icon)
 
+    # Check before authentication as well: a broken sign-in flow must never
+    # prevent an installed client from receiving the fix that resolves it.
+    from lingo.config.distribution import is_store_distribution
+
+    if not is_store_distribution():
+        def show_update(release) -> None:
+            from lingo.core.updates import current_version, launch_installer_after_exit
+            from lingo.ui.dialogs.update_dialog import UpdateDialog
+
+            dialog = UpdateDialog(release, current_version(), app.activeWindow())
+
+            def install(path: str) -> None:
+                try:
+                    launch_installer_after_exit(Path(path))
+                except OSError as exc:
+                    logger.exception("Could not start updater")
+                    from PySide6.QtWidgets import QMessageBox
+
+                    QMessageBox.warning(dialog, "Lingo", f"Не удалось запустить обновление: {exc}")
+                    return
+                # The installer waits briefly for the app to release its files.
+                # This also closes the sign-in dialog when an update is found
+                # before the user has an account or can log in.
+                app.quit()
+
+            dialog.installer_ready.connect(install)
+            dialog.exec()
+
+        update_check = UpdateCheckThread(app)
+        update_check.update_found.connect(show_update)
+        QTimer.singleShot(600, update_check.start)
+        app._lingo_update_check = update_check
+    else:
+        logger.info("Microsoft Store distribution detected; EXE updater is disabled")
+
     from lingo.account.auth import AuthClient
     from lingo.account.license import load_license, is_license_valid
     from lingo.account.anti_debug import check_debugger
@@ -123,39 +158,6 @@ def main() -> None:
         dlg = OnboardingDialog(window)
         dlg.exec()
         _s.setValue("onboarding_done", True)
-
-    def show_update(release) -> None:
-        from lingo.core.updates import current_version, launch_installer_after_exit
-        from lingo.ui.dialogs.update_dialog import UpdateDialog
-
-        dialog = UpdateDialog(release, current_version(), window)
-
-        def install(path: str) -> None:
-            try:
-                launch_installer_after_exit(Path(path))
-            except OSError as exc:
-                logger.exception("Could not start updater")
-                from PySide6.QtWidgets import QMessageBox
-
-                QMessageBox.warning(window, "Lingo", f"Не удалось запустить обновление: {exc}")
-                return
-            window._tray_quit()
-
-        dialog.installer_ready.connect(install)
-        dialog.exec()
-
-    # Store-delivered packages are updated by Microsoft Store.  Downloading an
-    # Inno Setup EXE from inside such a package would bypass that trusted
-    # channel and bring back SmartScreen prompts for users.
-    from lingo.config.distribution import is_store_distribution
-
-    if not is_store_distribution():
-        update_check = UpdateCheckThread(app)
-        update_check.update_found.connect(show_update)
-        QTimer.singleShot(1800, update_check.start)
-        app._lingo_update_check = update_check
-    else:
-        logger.info("Microsoft Store distribution detected; EXE updater is disabled")
 
     sys.exit(app.exec())
 

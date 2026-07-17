@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import QThread, Signal
+from PySide6.QtCore import Qt, QThread, Signal
 from PySide6.QtWidgets import QDialog, QFrame, QHBoxLayout, QLabel, QProgressBar, QPushButton, QVBoxLayout
 
 from lingo.core.updates import UpdateRelease, download_installer
@@ -36,26 +36,54 @@ class UpdateDialog(QDialog):
         self._worker: _InstallerDownload | None = None
         self.setWindowTitle("Обновление Lingo")
         self.setModal(True)
-        self.setMinimumWidth(480)
+        self.setMinimumWidth(540)
+        self.setWindowFlag(Qt.WindowType.WindowContextHelpButtonHint, False)
 
         shell = QFrame(self)
         shell.setObjectName("update_card")
         layout = QVBoxLayout(shell)
-        layout.setContentsMargins(28, 28, 28, 24)
-        layout.setSpacing(12)
+        layout.setContentsMargins(30, 30, 30, 26)
+        layout.setSpacing(14)
 
-        eyebrow = QLabel("НОВАЯ ВЕРСИЯ", shell)
+        header = QHBoxLayout()
+        header.setSpacing(12)
+        update_mark = QLabel("↑", shell)
+        update_mark.setObjectName("update_mark")
+        header.addWidget(update_mark)
+        header_text = QVBoxLayout()
+        header_text.setSpacing(3)
+        eyebrow = QLabel("ДОСТУПНО ОБНОВЛЕНИЕ", shell)
         eyebrow.setObjectName("update_eyebrow")
         title = QLabel(f"Lingo {release.version} уже готов", shell)
         title.setObjectName("update_title")
+        header_text.addWidget(eyebrow)
+        header_text.addWidget(title)
+        header.addLayout(header_text, 1)
+        layout.addLayout(header)
+
+        versions = QFrame(shell)
+        versions.setObjectName("update_versions")
+        version_layout = QHBoxLayout(versions)
+        version_layout.setContentsMargins(15, 11, 15, 11)
+        version_layout.setSpacing(10)
+        current_label = QLabel(f"Сейчас  <b>{current}</b>", versions)
+        current_label.setObjectName("update_version_current")
+        arrow = QLabel("→", versions)
+        arrow.setObjectName("update_version_arrow")
+        next_label = QLabel(f"Новая  <b>{release.version}</b>", versions)
+        next_label.setObjectName("update_version_next")
+        version_layout.addWidget(current_label)
+        version_layout.addWidget(arrow)
+        version_layout.addWidget(next_label)
+        version_layout.addStretch(1)
+        layout.addWidget(versions)
+
         description = QLabel(
-            f"У вас установлена версия {current}. Обновление будет проверено, "
-            "установлено и Lingo запустится заново.", shell,
+            "Скачаем официальный installer, проверим его целостность и бережно "
+            "перезапустим Lingo. Ваши настройки и данные останутся на месте.", shell,
         )
         description.setObjectName("update_description")
         description.setWordWrap(True)
-        layout.addWidget(eyebrow)
-        layout.addWidget(title)
         layout.addWidget(description)
 
         if release.notes:
@@ -67,6 +95,7 @@ class UpdateDialog(QDialog):
         self._progress = QProgressBar(shell)
         self._progress.setObjectName("update_progress")
         self._progress.setVisible(False)
+        self._progress.setTextVisible(False)
         self._status = QLabel("", shell)
         self._status.setObjectName("update_status")
         self._status.setVisible(False)

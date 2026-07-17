@@ -80,6 +80,11 @@ def build_application_qss(p: dict[str, str]) -> str:
         QLabel#page_subtitle, QLabel#history_subtitle, QLabel#subtitles_subtitle, QLabel#translator_subtitle {{ color: {p['muted_text']}; font-size: 13px; }}
         QLabel#update_eyebrow {{ color: {p['accent']}; font-size: 11px; font-weight: 700; letter-spacing: 1px; }}
         QLabel#update_title {{ font-size: 24px; font-weight: 750; }}
+        QLabel#update_mark {{ min-width: 42px; max-width: 42px; min-height: 42px; max-height: 42px; border-radius: 21px; background: {p['accent_soft']}; color: {p['accent']}; font-size: 25px; font-weight: 700; qproperty-alignment: AlignCenter; }}
+        QFrame#update_versions {{ background: {p['surface_alt']}; border: 1px solid {p['border_subtle']}; border-radius: 12px; }}
+        QLabel#update_version_current {{ color: {p['muted']}; font-size: 12px; }}
+        QLabel#update_version_next {{ color: {p['text']}; font-size: 12px; }}
+        QLabel#update_version_arrow {{ color: {p['accent']}; font-size: 16px; font-weight: 700; }}
         QLabel#update_description, QLabel#update_notes, QLabel#update_status {{ color: {p['muted']}; font-size: 13px; line-height: 1.45; }}
         QProgressBar#update_progress {{ border: none; background: {p['surface_alt']}; border-radius: 4px; min-height: 8px; max-height: 8px; text-align: center; }}
         QProgressBar#update_progress::chunk {{ background: {p['accent']}; border-radius: 4px; }}
